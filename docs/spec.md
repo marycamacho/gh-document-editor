@@ -1,221 +1,312 @@
-# Docs Editor — Product & Technical Spec
+# Docs Editor: product and technical spec, version 1.0
 
-A minimal Tauri desktop app that lets non-technical team members edit and create markdown docs in the Cirdia GitHub repo. Every edit lands on its own auto-created branch and arrives as a pull request. The person never sees git.
+Status: draft for review. Nothing in this spec is built yet. The code in this repo is the desktop app at version 0.1.3, and its spec is archived at [archive/spec-v0.1-desktop.md](archive/spec-v0.1-desktop.md).
 
----
+Items marked "Proposed" are open decisions. They are listed together in section 12.
 
-## 1. Goal & Non-Goals
+## 1. What it is
 
-**Goal.** One window. Browse the repo's folder tree, click a doc, click Edit, type, click Save, click Close. The app handles branch creation, commits, push, and PR behind the scenes.
+Docs Editor is a web app for reading, writing and organizing markdown documents that are stored in GitHub repositories. It is for people who do not use git. They sign in with a GitHub account, pick a document library, and work with documents and folders. The app does the git work for them.
 
-**Non-goals (v1).**
-- No local clone or local git. All operations go through the GitHub REST API.
-- No merge conflict resolution UI. If the file changed upstream mid-edit, warn and offer "save anyway to my branch" (safe — it's their branch) or discard.
-- No image upload, no file rename/delete.
-- No arbitrary multi-repo support. The available libraries are baked into the app (§5.1) — **`cirdia-wellness/cirdia-documentation`** and **`marycamacho/writing`** — and the footer's library name is a click-to-switch menu across them: one active library at a time, one sign-in covering all of them. Adding a library is a code change plus a GitHub App install, not a UI flow.
-- No review UI. Review happens in GitHub as normal.
+A **library** is one GitHub repository that the app can open.
 
----
+The app works on phones, tablets and computers from one web address. It can be added to a phone home screen or installed on a computer from the browser.
 
-## 2. User Flow
+## 2. What changes from version 0.1
 
-```
-Launch app
-  └─ Signed in? ──no──► First-run screen: name + "Sign in with GitHub"
-  │                     (device code → approve in browser → signed in for good)
-  └─ yes
-      ▼
-Tree view (left sidebar, like an IDE)
-  • Shows folders + .md files from default branch (main)
-  • Click a file ► read-only preview (rendered markdown)
-  • [+ New document] button (sidebar top)
-      ▼
-[+ New document]
-  • Dialog: Title (required) + Folder (dropdown of existing folders)
-  • Filename auto-generated from title: <title-slug>.md (shown live, editable)
-  • Duplicate check against the tree; block with "a doc with that name exists"
-  • Creates branch docs/new-<file-slug>-<YYYYMMDD-HHmm>, opens editor
-    pre-filled with "# <Title>" — from here identical to the edit flow
-      ▼
-[Edit] button
-  • App creates branch: docs/<file-slug>-<YYYYMMDD-HHmm>
-  • Editor pane opens (markdown source, with HackMD-style Write / Split /
-    Preview view modes — Split shows source and rendered preview side by side)
-      ▼
-[Save] button (can be pressed many times)
-  • Commits current buffer to the branch
-  • Auto message: "Update <filename> — <display name>, <YYYY-MM-DD HH:mm>"
-  • Toast: "Saved ✓"
-      ▼
-[Close & Submit] button
-  • Opens PR: branch → main
-  • PR title: "Docs: update <filename> (<display name>)"
-  • PR body: file path, edit session start/end times, commit count
-  • Confirmation screen: "Submitted for review" + link to the PR
-      ▼
-[Close without saving] (only if zero commits made)
-  • Deletes the branch, returns to tree view
-
-Edge: person closes the window mid-edit with unsaved buffer changes
-  ► native confirm dialog: Save / Discard / Cancel
-Edge: person closes the window after commits but before submitting
-  ► on next launch, app detects their open docs/* branches with no PR
-    and offers: "You have an unsubmitted edit to <file> — Resume / Submit / Discard"
-```
-
----
-
-## 3. Branch & Commit Conventions
-
-| Thing | Format | Example |
+| Area | Version 0.1 | Version 1.0 |
 |---|---|---|
-| Branch name (edit) | `docs/<file-slug>-<YYYYMMDD-HHmm>` | `docs/onboarding-guide-20260813-1042` |
-| Branch name (new) | `docs/new-<file-slug>-<YYYYMMDD-HHmm>` | `docs/new-offboarding-checklist-20260813-1115` |
-| Commit message (new) | `Create <filename> — <name>, <date time>` | `Create offboarding-checklist.md — Ana, 2026-08-13 11:15` |
-| PR title (new) | `Docs: new <filename> (<name>)` | `Docs: new offboarding-checklist.md (Ana)` |
-| Commit message | `Update <filename> — <name>, <date time>` | `Update onboarding-guide.md — Ana, 2026-08-13 10:47` |
-| PR title | `Docs: update <filename> (<name>)` | `Docs: update onboarding-guide.md (Ana)` |
-| Merge strategy | Whatever the repo default is; multi-commit PRs are fine | — |
+| Form | Desktop app (Tauri) | Web app with a small hosted service |
+| Devices | macOS, Windows, Linux | Any current browser, phone layout first |
+| Libraries | Two, fixed in the code | Any repository the GitHub App is installed on |
+| Who sees what | Everyone sees the same list | Each person sees the libraries their GitHub account can open |
+| Publishing | Pull request waits for a reviewer | Merged automatically where the repository allows it |
+| Document actions | Edit, create | Edit, create, rename, move, delete |
+| Folders | Existing folders only | Create, rename, delete |
+| Images | Not supported | Add images to a document |
+| Naming | Refers to Cirdia in places | No company name anywhere |
 
-`<file-slug>` = filename lowercased, extension dropped, non-alphanumerics → `-`.
-`<name>` is asked for on the sign-in screen (fall back to the signed-in GitHub login; `DISPLAY_NAME` in a dev `.env` overrides).
-Timestamps in the person's local timezone.
+## 3. Goals and limits
 
----
+Goals:
 
-## 4. Architecture
+- A person with no git knowledge can do every action in section 5 from a phone.
+- Adding a library needs no code change and no new release.
+- Access follows GitHub permissions. The app adds no permission system of its own.
+- Typed text is never lost.
+- The app has no company name in its interface, messages or guide.
+
+Not in version 1.0:
+
+- A review or approval screen. Where a repository requires approval, that happens in GitHub.
+- Two people typing in the same document at the same time.
+- File types other than markdown documents and images.
+- Editing while offline. Text typed while offline is kept and can be saved when the connection returns.
+- Phone apps in the App Store or Play Store. A later fork can reuse the service.
+
+## 4. Libraries and access
+
+### 4.1 How a library is added
+
+The owner of a repository installs the Docs Editor GitHub App on it. The repository then appears as a library for every person who has access to it. Removing the GitHub App from the repository removes the library.
+
+### 4.2 What each person sees
+
+After sign-in the app asks GitHub for the repositories that have the GitHub App installed and that this person can open. That list is the person's library list. It is fetched again on each sign-in and when the person taps Refresh.
+
+| GitHub permission on the repository | What the person can do in the app |
+|---|---|
+| Read | Open and read documents |
+| Write or higher | Everything in section 5 |
+| None | The library is not shown |
+
+The app remembers the last library a person used and opens it first.
+
+### 4.3 Who can use the hosted service
+
+Proposed: the service keeps a list of allowed owners (GitHub accounts and organizations). A library is shown only if its owner is on the list. The list is a setting on the host, so changing it needs no code change. Without this list, anyone could install the GitHub App on their own repository and use the hosted service. Adding a repository under an owner already on the list needs no change at all.
+
+### 4.4 Settings per library
+
+A library works with no settings. A repository can hold an optional file, `.docs-editor.yml`, at its top level:
+
+- `root`: show only this folder of the repository. Default is the whole repository.
+- `images_folder`: the folder name used for images. Default is `images`.
+
+The default branch is read from GitHub. It is no longer a setting.
+
+## 5. What a person can do
+
+### 5.1 Sign in
+
+1. The person opens the web address and taps **Sign in with GitHub**.
+2. GitHub asks them to approve the app. This happens once.
+3. They return to the app, signed in, with their library list.
+
+The name shown on their edits comes from their GitHub profile. The app does not ask for a name.
+
+Proposed: a person stays signed in for 30 days after their last use, then signs in again.
+
+### 5.2 Browse and read
+
+- The library shows as a tree of folders and documents.
+- Tapping a document shows it as a formatted page.
+- A filter box narrows the tree by name.
+- On a phone the tree and the document are separate screens. On a wide screen they sit side by side.
+
+### 5.3 Edit a document
+
+1. The person taps **Edit**. The app starts a draft from the latest published version.
+2. They type. The app keeps a copy in the browser every two seconds.
+3. **Save** stores the draft on GitHub. It is not published yet. A saved draft can be continued from another device.
+4. **Publish** makes the draft the published version (section 6).
+5. **Discard** throws the draft away after a confirmation.
+
+The editor has Write, Preview and, on wide screens, Split views. Find and replace is kept from version 0.1.
+
+Unfinished drafts are listed on the library screen with Continue, Publish and Discard.
+
+Proposed: when a person taps Edit on a document that someone else has an unfinished draft for, the app says who and when, and lets them continue anyway.
+
+### 5.4 Create a document
+
+The person taps **New document**, gives a title and picks a folder. The file name is made from the title and can be changed. The app blocks a name that already exists in that folder. From there it works like editing.
+
+### 5.5 Rename, move and delete a document
+
+- **Rename** changes the file name.
+- **Move** puts the document in another folder.
+- **Delete** removes the document after a confirmation that names it.
+
+Each action is published as soon as it is confirmed. A deleted document stays in the repository history and the repository owner can restore it in GitHub.
+
+Other documents may link to a document that is renamed, moved or deleted. Proposed: before the action, the app lists the documents that link to it and asks for confirmation. It does not change those documents.
+
+These actions are blocked on a document while the same person has an unfinished draft of it.
+
+### 5.6 Folders
+
+- **New folder** creates a folder inside the current one. Git cannot store an empty folder, so the app adds a hidden placeholder file, `.gitkeep`, which is not shown in the tree.
+- **Rename folder** renames it and keeps everything inside.
+- **Delete folder** is allowed only when the folder holds no documents and no subfolders.
+
+Each action is published as soon as it is confirmed.
+
+### 5.7 Images
+
+While editing, a person can add an image by picking a file, taking or choosing a photo on a phone, pasting, or dragging it in.
+
+- Accepted types: PNG, JPEG, GIF and WebP. SVG files are not accepted because they can carry scripts.
+- Proposed: the browser resizes an image so its longest side is at most 2,000 pixels and saves it again before upload. This also removes location data that phones add to photos. GIF files are uploaded unchanged. The size limit after resizing is 5 MB.
+- The image is stored in the images folder beside the document, and the app inserts the markdown for it at the cursor.
+- The image is part of the draft. It is published with the document.
+- Images show in the preview, including in private repositories.
+
+Removing an image from a document does not delete the image file. Cleaning up unused images is not in version 1.0.
+
+## 6. Publishing
+
+Publishing is the only way changes reach the published version. Every publish follows the same steps:
+
+1. The app opens a pull request from the draft to the default branch.
+2. The app merges it right away as one combined commit.
+3. The app deletes the draft branch.
+4. The person sees "Published".
+
+The pull request stays in GitHub as the record of who changed what and when.
+
+### 6.1 When the repository requires approval
+
+Some repositories have rules that require a review or a passing check before a merge. In those libraries step 2 is refused by GitHub. The app leaves the pull request open and tells the person "Sent for approval", with a link. No setting is needed. The repository's own rules decide.
+
+### 6.2 When someone else changed the same document
+
+If the document changed after the draft was started, the app first asks GitHub to combine the two sets of changes. If GitHub can do that, publishing continues and the person sees nothing different.
+
+If GitHub cannot combine them, the person sees "Someone else changed this document while you were editing" with three choices:
+
+- **See their version** opens the current published version beside the draft so the person can copy parts across.
+- **Publish my version** publishes the draft over the other change. The other change stays in the history.
+- **Leave it for now** keeps the draft in the unfinished list.
+
+The draft is never discarded by this flow.
+
+## 7. How it is built
 
 ```
-┌───────────────────────────── Tauri app ─────────────────────────────┐
-│                                                                      │
-│  Svelte front end (webview)           Rust shell                     │
-│  ┌──────────────┐  ┌──────────────┐   • window, menus                │
-│  │ Tree sidebar │  │ Editor pane  │   • .env / config resolution     │
-│  │ (folders,    │  │ CodeMirror 6 │   • GitHub App device-flow       │
-│  │  .md files)  │  │ + preview    │     sign-in; token file (0600)   │
-│  └──────┬───────┘  └──────┬───────┘   • GitHub REST client (reqwest) │
-│         │                 │           • no git binary needed         │
-│         └── invoke (typed commands) ──► Rust ── HTTPS ──► api.github.com
-└──────────────────────────────────────────────────────────────────────┘
+Browser (phone or computer)                 Service                      GitHub
+  Web app: Svelte, CodeMirror   --HTTPS-->  Sign-in                --->  github.com
+  Drafts kept in browser storage            Typed routes           --->  api.github.com
+  Session cookie only, no token             Session store (tokens)
+                                            Serves the web app files
 ```
 
-- **Front end:** Svelte 5 + CodeMirror 6 (`@codemirror/lang-markdown`), with Write / Split / Preview view modes (`marked` + DOMPurify for the rendered side). Milkdown is an alternative if a WYSIWYG feel is wanted later; v1 ships source-with-preview.
-- **GitHub client:** in the **Rust layer** (`reqwest`), matching the pattern of every app in the ecosystem — all network traffic from Rust. The webview invokes typed Tauri commands; **the token never enters the webview at all** — sign-in happens Rust-side via the device flow, and the webview only ever sees the short user code. Plain-language error mapping stays in the front end, keyed off the structured `{kind, status, message}` errors the Rust side returns.
-- **Auth:** GitHub App ("Cirdia Docs Editor", Client ID baked into the build) with **device flow** — the person approves once in the browser with a short code; token expiration is disabled on the App registration, so the sign-in is permanent until revoked. The token is stored in an owner-only (0600) `auth.json` in the app data dir — no OS keychain, so no permission prompts, on any platform, dev or shipped. One sign-in covers every installed library. `GITHUB_TOKEN` in `.env` remains a dev/power-user override.
-- **Rust side:** window management, config resolution, device-flow auth + token file, and the GitHub client. No git2, no shell-outs.
-- **State:** in-memory + webview localStorage for display name, draft buffers, and session records; the token lives only in the app-data token file (or the `.env` override).
+### 7.1 Web app
 
-### API call map
+- Svelte 5, TypeScript and CodeMirror 6, carried over from version 0.1.
+- `marked` and DOMPurify render the preview.
+- A web app manifest and icons make it installable.
+- The Tauri shell and the Rust code are removed. Version 0.1.3 stays available as a tagged release.
 
-| UI action | GitHub REST call |
+### 7.2 Service
+
+The service does three jobs: sign-in, passing requests to GitHub, and serving the web app.
+
+Proposed host: Cloudflare Workers, with Workers KV as the session store.
+
+The service has a fixed set of routes, one per action in section 5. It has no general pass-through to GitHub. Routes cover: sign-in and sign-out, the library list, the tree, read a document, read an image, start a draft, save a draft, add an image, publish, discard, list drafts, rename or move, delete, and the three folder actions.
+
+The service stores sessions and tokens. It stores no documents and no images.
+
+### 7.3 GitHub App
+
+- One GitHub App, renamed to remove the company name. Proposed name: "Docs Editor".
+- Permissions: Contents read and write, Pull requests read and write, Metadata read.
+- Sign-in uses the web sign-in flow with the app's secret key held by the service. The device code flow from version 0.1 is not used.
+- A second registration of the GitHub App is used for development and testing, so the production secret key is never on a developer's machine.
+
+### 7.4 GitHub calls
+
+| Action | GitHub call |
 |---|---|
-| Load tree | `GET /repos/{o}/{r}/git/trees/{main-sha}?recursive=1` (filter `.md`) |
-| Open file | `GET /repos/{o}/{r}/contents/{path}?ref=main` (keep the blob `sha`) |
-| Edit → create branch | `GET /repos/{o}/{r}/git/ref/heads/main` then `POST /repos/{o}/{r}/git/refs` |
-| Save | `PUT /repos/{o}/{r}/contents/{path}` with `branch`, `sha`, base64 content, message |
-| New file (first save) | Same `PUT /contents` call, **no `sha`** — GitHub creates the file; later saves include the returned sha |
-| Close & Submit | `POST /repos/{o}/{r}/pulls` (head = branch, base = main) |
-| Discard branch | `DELETE /repos/{o}/{r}/git/refs/heads/{branch}` |
-| Detect stale sessions | `GET /repos/{o}/{r}/branches?protected=false` filter `docs/` + `GET /pulls?head=` |
-| Sign in (first run) | `POST github.com/login/device/code`, then poll `POST github.com/login/oauth/access_token` |
-| Validate sign-in / connect | `GET /user` and `GET /repos/{o}/{r}` (checks access) |
+| Library list | `GET /user/installations`, then `GET /user/installations/{id}/repositories` |
+| Tree | `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1` |
+| Read document or image | `GET /repos/{o}/{r}/contents/{path}` |
+| Start draft | `POST /repos/{o}/{r}/git/refs` |
+| Save draft, add image | `PUT /repos/{o}/{r}/contents/{path}` on the draft branch |
+| Rename, move, delete, folder actions | `POST /git/trees`, `POST /git/commits`, `POST /git/refs` (one commit for the whole action) |
+| Publish | `POST /pulls`, `PUT /pulls/{n}/merge` with squash, `DELETE /git/refs/heads/{branch}` |
+| Combine with newer changes | `PUT /pulls/{n}/update-branch` |
+| List drafts | `GET /branches` filtered by the draft prefix, `GET /pulls?head=` |
 
-Note on `PUT /contents`: each save must send the *current* blob `sha` of the file **on the edit branch** (after the first save, use the sha returned by the previous save). This is what makes multiple commits per session work.
+### 7.5 Names
 
----
-
-## 5. Configuration
-
-### 5.1 Zero user configuration (config-as-code)
-
-**Users configure nothing.** The libraries are a fact about the product — the GitHub App is installed on exactly these repos — so they are **baked into the app** (`src-tauri/src/config.rs` `DEFAULTS`): `cirdia-wellness/cirdia-documentation` as the primary, `marycamacho/writing` in the switcher, branch `main`, prefix `docs/`. A fresh install's first screen is the sign-in, and the GitHub App installation, not config, is the real access boundary. Adding a library later = install the App on it + one line in `DEFAULTS`.
-
-**Auth decision (supersedes the PAT/keychain design):** sign-in is a **GitHub App device flow**. On launch the app connects with the stored sign-in; with none stored it shows the sign-in screen (name + "Sign in with GitHub" → short code → browser approval). The resulting non-expiring user token is written to an owner-only `auth.json` in the app data dir.
-
-### 5.2 Developer overrides (`.env`, optional)
-
-A `.env` next to the app (repo root in dev) overrides the baked defaults; a real process env var overrides the `.env`; empty values never blank a default. Keys: `REPO_OWNER`, `REPO_NAME`, `DEFAULT_BRANCH`, `DOCS_ROOT`, `BRANCH_PREFIX`, `REPOS` (`owner/repo[@branch]`, comma-separated), `DISPLAY_NAME`, `GITHUB_TOKEN` (bypass sign-in in dev), `GITHUB_APP_CLIENT_ID` (test another App registration). `.env.example` documents them. The dev conveniences ride on env precedence — `npm run tauri:dev:docs` / `tauri:dev:writing` switch targets without touching a file. End users never see any of this.
-
----
-
-## 6. User Guide: Signing In (include verbatim in onboarding doc)
-
-*The standalone, hand-to-a-team-member version of §6 + §6.1 (plus a short day-to-day section) is
-maintained at [user-guide.md](user-guide.md) — that's the file to send people. Keep the two in
-sync when either changes.*
-
-> **Before you start:** you need a GitHub account, and the team lead must have given it access to the documents. If you can open the repo page your team lead sent you (e.g. github.com/cirdia-wellness/cirdia-documentation), you're set.
->
-> 1. Open the Docs Editor app.
-> 2. Type your name (this is how your edits are labeled — e.g. "Ana").
-> 3. Click **Sign in with GitHub**.
-> 4. The app shows a short code, something like `B4XR-9KQP`. Click the code to copy it.
-> 5. Click **Open GitHub in your browser**. A GitHub page appears asking for the code.
-> 6. Paste the code, click **Continue**, then click **Authorize**. (Sign in to github.com first if the browser asks you to.)
-> 7. Switch back to the Docs Editor — your documents are already loading.
->
-> That's it. **You stay signed in from now on** — quitting the app, restarting your computer, none of it signs you out. If your team uses more than one document library, this one sign-in covers all of them.
->
-> **No passwords, no keys, nothing to save:** there is no token or password to keep track of. The sign-in lives safely on your computer, and it can be turned off any time from your GitHub account (Settings → Applications) or by the team lead.
->
-> **If the browser says the code expired:** codes are only valid for a few minutes — go back to the app and click the sign-in button again for a fresh one.
-
-*(Infra note for Mary: the "Cirdia Docs Editor" GitHub App — owned by @marycamacho, Client ID `Iv23liW7NEzKZeoZUVa0`, baked into `src-tauri/src/auth.rs` — has device flow enabled, user-token expiration disabled, Contents + Pull requests read/write, installable on Any account, no webhook, no private key. Installed on `cirdia-wellness/cirdia-documentation` and `marycamacho/writing`. Adding a library later = install the App on that repo. Kill switches: the user revokes under Settings → Applications, or you uninstall the App from the repo.)*
-
-### 6.1 (removed) Library configuration for users
-
-Gone by design — users configure nothing (§5.1). The app ships knowing its libraries; the only per-user input is their name, asked on the sign-in screen.
-
----
-
-## 7. Screens
-
-1. **First run** — display name field + "Sign in with GitHub"; then the device-code step: big click-to-copy code, "Open GitHub in your browser" button, waiting state that polls until the browser approval lands (denied/expired return to the start with a plain message).
-2. **Tree view** — sidebar of folders/files (only `.md`, only under `DOCS_ROOT`) with a **+ New document** button at top; main pane shows rendered preview of selected file; **Edit** button top-right. Small footer: connected repo + display name. When `REPOS` lists more than one library, the footer's repo name is a **click-to-switch menu**; switching reconnects with that library's own token (asking for it on first use) and is blocked mid-edit.
-2a. **New document dialog** — Title field, folder dropdown (existing folders under `DOCS_ROOT` only — no new-folder creation in v1), live filename preview, duplicate warning, Create/Cancel.
-3. **Editor** — CodeMirror source editing; toolbar: **Write / Split / Preview** view switch (HackMD-style; Split shows source and live rendered preview side by side; the choice persists across sessions), **Save**, **Close & Submit**, **Close without saving** (label switches to "Discard" and greys out after first save); dirty-state indicator; last-saved timestamp.
-4. **Submitted** — checkmark, PR link, "Back to documents" button.
-5. **Resume prompt** — appears on launch if unsubmitted `docs/*` branches by this user exist.
-
-Design: follow the frontend-design skill / Cirdia app conventions; keep it to one accent color, system font stack is fine for v1.
-
----
-
-## 8. Error Handling
-
-| Failure | Behavior |
+| Thing | Format |
 |---|---|
-| Sign-in revoked (401) | Stored token is forgotten; route to the sign-in screen — signing in again fully recovers |
-| No repo access (404 on repo) | "Ask Mary to add you to the docs repo" message |
-| Network offline | Save button disabled with tooltip; editor buffer is preserved; retry banner |
-| File changed on main during session (409 / sha mismatch on branch — shouldn't happen; on PR it becomes a normal conflict) | PR is still created; note in PR body "may need conflict resolution" |
-| Rate limit | Show "GitHub is asking us to slow down — try again in a minute" |
-| Save fails mid-session | Buffer never discarded; error toast with Retry |
+| Draft branch | `docs/<file-slug>-<YYYYMMDD-HHmm>` |
+| Branch for a rename, move, delete or folder action | `docs/<action>-<slug>-<YYYYMMDD-HHmm>` |
+| Pull request title | `Docs: <action> <path>` |
+| Published commit message | Same as the pull request title |
 
-Principle: the person's typed text is never lost. The buffer persists to local storage on every keystroke debounce (2s) so even a crash recovers.
+Commits made through the service are recorded under the signed-in person's GitHub account, so the name is no longer written into the message.
 
----
+## 8. Security requirements
 
-## 9. Build Plan (suggested order)
+Sign-in and sessions:
 
-1. Tauri scaffold + Svelte + env/config loading + token storage — ½ day
-2. Device-flow sign-in + first-run screen — small
-3. Tree fetch + render + file preview — ½ day
-4. Editor pane (CodeMirror + preview) — ½ day
-5. Branch-create / save / PR / discard flow with the API call map above — ½ day
-5a. New-document dialog + create flow (reuses save/PR machinery) — small
-6. Stale-session detection + resume — small
-7. Error states, dirty-state guards, local buffer persistence — ½ day
-8. Icon, build targets (macOS + Windows), `.env.example`, user guide doc — small
+- The GitHub token never reaches the browser. The browser holds a session cookie with a random identifier and nothing else.
+- The cookie is HttpOnly, Secure, SameSite=Lax and uses the `__Host-` prefix.
+- Sign-in uses the `state` value and PKCE (a check that the browser finishing sign-in is the one that started it).
+- Tokens in the session store are encrypted with a key held in the host's secret storage.
+- Sign-out deletes the session on the service.
+- Proposed: turn on expiring tokens for the GitHub App. GitHub then issues tokens that last 8 hours, and the service renews them without the person noticing. Version 0.1 used tokens that never expire.
 
-Roughly 2–3 focused days end to end.
+Requests:
 
----
+- Every route that changes something checks the request origin and requires a custom header, which blocks requests forged from other sites.
+- Every route checks that the library is in the signed-in person's library list before calling GitHub.
+- Paths are validated on the service. A path must stay inside the library root, must not contain `..`, must not be under `.github/`, and must end in `.md` or an accepted image type. `.gitkeep` is allowed for folder actions only.
+- Uploaded images are checked by their content, not only by their file name.
+- Basic rate limiting per session.
 
-## 10. Decisions (resolved 2026-08-13)
+Browser:
 
-- [x] ~~**Token storage: both.** `.env` / keychain / per-repo keychain entries.~~ **Superseded 2026-08-13 (same day, after live testing):** the PAT + keychain design is replaced by **GitHub App device-flow sign-in** (§5.1, §6). Reasons: macOS keychain ACL password prompts (unfixable for unsigned dev builds), the PAT-creation burden on non-technical users, and fine-grained PATs being scoped to a single resource owner while the two libraries have different owners. The GitHub App gives one browser sign-in, non-expiring tokens (expiration disabled on the registration, matching the low-risk write-only-docs threat model), one sign-in covering all libraries, and a plain owner-only token file with zero OS prompts.
-- [x] **Target repos:** `cirdia-wellness/cirdia-documentation` and `marycamacho/writing` — one repo per install via config. `DOCS_ROOT`: whole repo (both repos hold markdown throughout, not under a single `/docs` folder).
-- [x] **Build targets:** Tauri desktop for macOS and Windows; Linux (AppImage/deb/rpm) added to the release matrix 2026-08-13.
-- [x] **PR reviewer:** none requested by the app. Review assignment is left to repo defaults/CODEOWNERS.
-- [x] **Token expiration: no expiration.** Now enforced structurally: user-token expiration is disabled on the GitHub App registration. Revocation (user's GitHub settings, or uninstalling the App) is the recovery path for a lost machine.
+- A strict content security policy. Scripts load only from the app's own address. Version 0.1 had none.
+- The preview is sanitized. Images in the preview load only through the service's image route.
+- Links in documents open in a new tab without access to the app's window.
+- Signing out removes drafts kept in that browser, after a warning if any are unsaved.
+
+Operations:
+
+- Secrets live only in the host's secret storage. None are in the repository.
+- Logs never contain tokens, document text or image data.
+- Dependencies are locked and checked for known vulnerabilities in CI (the automated checks that run on each change).
+
+## 9. Quality requirements
+
+- **Typed text is never lost.** A failed save, a failed publish, an expired session, a lost connection and a browser crash all leave the text recoverable.
+- **Errors use plain language** and give a next step. A raw GitHub error on screen is a defect.
+- **Phone first.** Every screen works at 360 pixels wide, with touch targets of at least 44 pixels.
+- **Browsers:** current Safari on iOS, Chrome on Android, and Chrome, Safari, Firefox and Edge on computers.
+- **Accessibility:** every action works by keyboard, controls have labels, and text contrast meets WCAG AA (a published accessibility standard).
+- **Tests come with each change.** Unit tests cover naming, path validation, error mapping and publish outcomes. Service routes are tested with GitHub calls mocked. One end-to-end test runs the main flows against a test library.
+- **CI on every pull request:** type check, tests, lint and dependency check.
+- **Two environments:** a test deployment and a production deployment, each with its own GitHub App registration.
+- **Destructive actions confirm first** and name the thing being removed.
+- **Large libraries:** the tree for a repository with 2,000 documents loads and filters without a visible delay.
+
+## 10. Errors
+
+| Situation | What the person sees |
+|---|---|
+| Session expired | Sign-in screen. The draft is kept in the browser and restored after sign-in. |
+| Access to the library removed | "You no longer have access to this library." The library leaves the list. |
+| Read-only access | Documents open. Edit and organize actions are not shown. |
+| Offline | Save and Publish are disabled with a short note. Typing continues. |
+| Save fails | Message with Retry. The text stays in the editor. |
+| Publish needs approval | "Sent for approval" with a link (section 6.1). |
+| Publish conflict | The choices in section 6.2. |
+| Document was renamed, moved or deleted while a draft was open | Treated as a publish conflict, with the option to publish under the original name. |
+| Image too large or wrong type | Message naming the limit or the accepted types. The document is unchanged. |
+| GitHub rate limit | "GitHub is asking us to slow down. Try again in a minute." |
+
+## 11. Moving from version 0.1
+
+- People using the desktop app sign in to the web app once. Unfinished drafts saved to GitHub appear in the unfinished list, because the draft branch naming is unchanged.
+- The GitHub App keeps its installations on the current repositories when it is renamed.
+- [README.md](../README.md), [AGENTS.md](../AGENTS.md) and [user-guide.md](user-guide.md) describe version 0.1. They are rewritten as part of the build.
+
+## 12. Open decisions
+
+Each has a proposed answer in the section named.
+
+1. **Version number.** Proposed: 1.0.0.
+2. **Host and web address.** Proposed host: Cloudflare Workers (section 7.2). The address is open.
+3. **Allowed owners list** (section 4.3). Proposed: yes.
+4. **Expiring tokens** (section 8). Proposed: yes.
+5. **How long a person stays signed in** (section 5.1). Proposed: 30 days after last use.
+6. **GitHub App name** (section 7.3). Proposed: "Docs Editor".
+7. **Links to a renamed, moved or deleted document** (section 5.5). Proposed: warn and list them, change nothing.
+8. **Notice that someone else has a draft of the same document** (section 5.3). Proposed: yes.
+9. **Image resizing and the 5 MB limit** (section 5.7). Proposed: as written.
+10. **The desktop app.** Proposed: stop releasing it once the web app is in use.
