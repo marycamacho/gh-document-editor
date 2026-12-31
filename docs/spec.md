@@ -204,12 +204,11 @@ The service stores sessions and tokens. It stores no documents and no images.
 
 ### 7.3 GitHub App
 
-- One GitHub App, renamed to remove the company name. Its name on GitHub is `wordwell-page`.
+- One GitHub App, named `wordwell-page`, used by production and local development. It is separate from the desktop app's.
 - It is registered as public. A private GitHub App can be installed only on the account that owns it.
 - Permissions: Contents read and write, Pull requests read and write, Metadata read.
 - Sign-in uses the web sign-in flow with the app's secret key held by the service. The device code flow from version 0.1 is not used.
 - **Request user authorization during installation** is left off. Sign-in always starts from the app, so that every sign-in is checked.
-- A second registration of the GitHub App is used for development and testing, so the production secret key is never on a developer's machine.
 
 ### 7.4 GitHub calls
 
@@ -245,7 +244,7 @@ Sign-in and sessions:
 - Sign-in uses the `state` value and PKCE (a check that the browser finishing sign-in is the one that started it).
 - Tokens in the session store are encrypted with a key held in the host's secret storage.
 - Sign-out deletes the session on the service.
-- Each sign-in asks GitHub for an expiring token (the `offline_access` scope). The setting for the whole GitHub App stays off until the desktop app is retired, because the desktop app cannot renew tokens. GitHub issues tokens that last 8 hours, and the service renews them without the person noticing. If a renewal fails, the person signs in again and their text is kept. Version 0.1 used tokens that never expire.
+- Expiring tokens are turned on for the GitHub App, and each sign-in also asks for one (the `offline_access` scope). GitHub issues tokens that last 8 hours, and the service renews them without the person noticing. If a renewal fails, the person signs in again and their text is kept. Version 0.1 used tokens that never expire.
 
 Requests:
 
@@ -277,7 +276,7 @@ Operations:
 - **Accessibility:** every action works by keyboard, controls have labels, and text contrast meets WCAG AA (a published accessibility standard).
 - **Tests come with each change.** Unit tests cover naming, path validation, error mapping and publish outcomes. Service routes are tested with GitHub calls mocked. One end-to-end test runs the main flows against a test library.
 - **CI on every pull request:** type check, tests, lint and dependency check.
-- **Two environments:** a test deployment and a production deployment, each with its own GitHub App registration.
+- **Two environments:** production, deployed from `main`, and local development. Each has its own secrets and stored sign-ins. A hosted test version can be added when more people use the app.
 - **Destructive actions confirm first** and name the thing being removed.
 - **Large libraries:** the tree for a repository with 2,000 documents loads and filters without a visible delay.
 
@@ -299,7 +298,7 @@ Operations:
 ## 11. Moving from version 0.1
 
 - People using the desktop app sign in to the web app once. Unfinished drafts saved to GitHub appear in the unfinished list, because the draft branch naming is unchanged.
-- The GitHub App keeps its installations on the current repositories when it is renamed.
+- The web app uses a new GitHub App. The owner of each current repository installs it to make that repository a library.
 - [README.md](../README.md), [AGENTS.md](../AGENTS.md) and [user-guide.md](user-guide.md) describe version 0.1. They are rewritten as part of the build.
 
 ## 12. Decisions

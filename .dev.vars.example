@@ -1,7 +1,10 @@
-# Local development secrets. Copy this file to .dev.vars and fill it in.
-# .dev.vars is never committed. Use the test GitHub App, never production's.
+# Local development settings. Copy this file to .dev.vars and fill in the two
+# secrets. .dev.vars is never committed.
 
-# From the test GitHub App's settings page
+# Replaces the production address in wrangler.jsonc
+APP_ORIGIN=http://localhost:8787
+
+# From the GitHub App's settings page
 GITHUB_CLIENT_SECRET=
 
 # Make one with: openssl rand -base64 32

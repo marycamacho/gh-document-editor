@@ -29,7 +29,7 @@ npm run lint
 npm run service:dev      # http://localhost:8787, needs .dev.vars (see docs/deployment.md)
 ```
 
-The checks run on every push to `main` and every pull request
+The checks run on every pull request, and on every push to `dev` and `main`
 ([.github/workflows/checks.yml](.github/workflows/checks.yml)).
 
 ## Desktop app

@@ -1,11 +1,11 @@
-# Runs on every change: types, lint, tests, known vulnerabilities, and a trial
-# build of both deployments. It never deploys and needs no secrets.
+# Runs on every change: lint, types, tests, a trial build, and known
+# vulnerabilities. It never deploys and needs no secrets.
 name: Checks
 
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -24,14 +24,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version-file: .node-version
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      - run: npm run check
-      - run: npm run service:check
-      - run: npm run test:run
-      - run: npm run service:test
-      - run: npm run service:verify
+      - run: npm run checks
       - name: Known vulnerabilities in dependencies
         run: npm audit --audit-level=high

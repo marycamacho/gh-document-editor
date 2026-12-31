@@ -40,10 +40,8 @@ export function approvalUrl(opts: {
     state: opts.state,
     code_challenge: opts.codeChallenge,
     code_challenge_method: "S256",
-    // Asks for an expiring token for this sign-in even when the GitHub App as
-    // a whole does not use them. The desktop app shares the registration and
-    // cannot renew tokens, so the app-wide setting has to stay off until the
-    // desktop app is retired.
+    // Asks for an expiring token even if that setting is ever turned off for
+    // the GitHub App.
     scope: "offline_access",
   }).toString();
   return url.toString();
