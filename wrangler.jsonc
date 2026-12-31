@@ -25,7 +25,7 @@
   },
   "vars": {
     "APP_ORIGIN": "http://localhost:8787",
-    "GITHUB_CLIENT_ID": "REPLACE_WITH_TEST_CLIENT_ID"
+    "GITHUB_CLIENT_ID": "Iv23liePE3TiYOuqsdcx"
   },
   "secrets": { "required": ["GITHUB_CLIENT_SECRET", "SESSION_KEY"] },
   "durable_objects": {
@@ -44,7 +44,7 @@
       "routes": [{ "pattern": "test.wordwell.page", "custom_domain": true }],
       "vars": {
         "APP_ORIGIN": "https://test.wordwell.page",
-        "GITHUB_CLIENT_ID": "REPLACE_WITH_TEST_CLIENT_ID"
+        "GITHUB_CLIENT_ID": "Iv23liePE3TiYOuqsdcx"
       },
       "secrets": { "required": ["GITHUB_CLIENT_SECRET", "SESSION_KEY"] },
       "durable_objects": {
@@ -63,7 +63,7 @@
       "routes": [{ "pattern": "wordwell.page", "custom_domain": true }],
       "vars": {
         "APP_ORIGIN": "https://wordwell.page",
-        "GITHUB_CLIENT_ID": "REPLACE_WITH_PRODUCTION_CLIENT_ID"
+        "GITHUB_CLIENT_ID": "Iv23liW7NEzKZeoZUVa0"
       },
       "secrets": { "required": ["GITHUB_CLIENT_SECRET", "SESSION_KEY"] },
       "durable_objects": {
