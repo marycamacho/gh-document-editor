@@ -73,7 +73,11 @@ In the Cloudflare dashboard, open **Workers & Pages → wordwell → Settings �
 | Production branch | `main` |
 | Build command | `npm run checks` |
 | Deploy command | `npm run service:deploy` |
-| Preview builds | Off |
+| Builds for non-production branches | Off |
+| API token | Create new token |
+
+Use a separate token for this Worker, so that changing another project's token cannot break its deploys.
+Cloudflare creates and stores it.
 
 ### 4. Protect the branches
 
@@ -85,8 +89,9 @@ ruleset**.
 - Require a pull request before merging, with 0 required approvals.
 - Require status checks to pass: `checks`.
 
-Squash pull requests into `dev`. Use a merge commit from `dev` into `main`, so the two branches keep
-the same history.
+For `main`, allow only the **Merge** method. A squash from `dev` into `main` gives the two branches
+different histories, which can cause conflicts later. For the same reason, leave **Require linear
+history** and **Require branches to be up to date before merging** off.
 
 ### 5. Domain
 
