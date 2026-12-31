@@ -18,7 +18,7 @@
     "service:dev": "wrangler dev",
     "service:verify": "wrangler deploy --dry-run",
     "service:deploy": "wrangler deploy",
-    "checks": "npm run lint && npm run check && npm run service:check && npm run test:run && npm run service:test && npm run service:verify",
+    "checks": "npm run service:check && npm run lint && npm run check && npm run test:run && npm run service:test && npm run service:verify",
     "preflight": "node scripts/preflight.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
