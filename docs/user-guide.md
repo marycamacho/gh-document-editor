@@ -11,11 +11,10 @@ knows the team's document libraries — there's nothing to configure.
 ## Signing in
 
 **Before you start:** you need a GitHub account, and the team lead must have given it access to
-the documents. If you can open the repo page your team lead sent you (e.g.
-github.com/cirdia-wellness/cirdia-documentation), you're set.
+the documents. If you can open the repo page your team lead sent you, you're set.
 
 1. Open the Docs Editor app.
-2. Type your name (this is how your edits are labeled — e.g. "Ana").
+2. Type your name (this is how your edits are labeled).
 3. Click **Sign in with GitHub**.
 4. The app shows a short code, something like `B4XR-9KQP`. Click the code to copy it.
 5. Click **Open GitHub in your browser**. A GitHub page appears asking for the code.
@@ -52,4 +51,4 @@ access yet — ask your team lead to add you.
   corner** to switch. Your sign-in already covers all of them.
 - Your typed text is never lost: it's kept locally even if the app crashes or you go offline.
 
-Questions or stuck? Ask Mary.
+Questions or stuck? Ask your team lead.

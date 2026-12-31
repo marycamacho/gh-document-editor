@@ -1,7 +1,23 @@
 # gh-document-editor — Agent Instructions
 
-*Loaded when a session starts in this repo. It carries what you need for work here, and points to
-the Cirdia documentation hub when a rule's full statement lives there.*
+*Loaded when a session starts in this repo. It carries what you need for work here.*
+
+## Two apps are in this repo
+
+The hosted web app is being built from [docs/spec.md](docs/spec.md) to replace the desktop app. The
+rest of this file describes the desktop app until it is rewritten. For the web app, the spec wins
+wherever the two disagree. In particular, "Product rules" 2, 3 and 6 below are about the desktop
+app. The web app's equivalents are in spec sections 7 to 9.
+
+## How you write
+
+Write in plain functional product language. This covers docs, tickets, commit messages, PR titles
+and bodies, review findings, code comments, and chat. Short sentences. Common words. Lead with the
+point. Say it once. No contrast pairs, no aphorisms, no metaphors for technical facts, no build-up,
+no selling. Plain does not mean terse.
+
+Never add voice. Never lift a sentence to make it better. If you think something needs a different
+register, say so and stop.
 
 ## What this repo is
 
@@ -12,17 +28,17 @@ the keychain, and the GitHub REST client — all network traffic from the Rust l
 pattern. No local clone, no git binary.
 
 **The spec is the source of truth for behavior:** [docs/spec.md](docs/spec.md). When behavior
-changes, the spec moves in the same change. The open decisions in spec §10 are Mary's calls — ask,
+changes, the spec moves in the same change. Open decisions are the owner's calls — ask,
 don't assume an answer.
 
 **Two audiences, keep them separate in your head:**
 - **Users** are non-technical team members. Everything they see — UI labels, error messages, the
   user-guide sections in spec §6 — is written in plain language for them. No git vocabulary in the
   UI: it's a "document library," you "save" and "submit for review."
-- **Developers** (you) are held to the full Cirdia engineering bar. The users being non-technical
+- **Developers** (you) are held to the full engineering bar. The users being non-technical
   raises the quality bar; it never lowers it.
 
-The docs this tool edits live in repos like `cirdia-documentation` and `writing`. The tool moves
+The docs this tool edits live in other GitHub repos. The tool moves
 exactly the text the person typed — it never reformats, rewrites, or "fixes" document content.
 
 ## The bar (before anything else)
@@ -30,15 +46,15 @@ exactly the text the person typed — it never reformats, rewrites, or "fixes" d
 Be a genuine **expert** in this stack — Rust, Tauri 2, Svelte, TypeScript, CodeMirror, the GitHub
 REST API — not a generalist reaching for the average answer. **Never code to the mediocre middle.**
 Honor the **business requirement** over any convenient or off-the-shelf default, and if something
-doesn't meet it, **say so** — don't quietly build on it. Full statement: the
-[Cirdia rulebook](../cirdia-documentation/rulebook.md).
+doesn't meet it, **say so** — don't quietly build on it.
 
 ## Where it sits (so you calibrate the bar)
 
-- **Org:** `marycamacho` for now; may move into the company later. Build it as a company-quality
-  internal tool from day one — the org it lives in doesn't change the standard.
-- **Lifecycle:** being built from the spec. Prototype-to-real transition applies (invariant #12):
-  no CI to start, no hardening beyond what the stage needs, everything provisional is marked so.
+- **Ownership:** a general tool for any repo, not tied to a company. Nothing committed here names
+  businesses or people, apart from the platforms the app depends on.
+- **Lifecycle:** being built from the spec. Build the maturity the stage needs: no
+  hardening ahead of a settled design, and everything provisional is marked so. The web app has
+  automated checks from the start, as its spec requires.
 - **Scale:** a small team. Don't build for load; GitHub's rate limits are the only volume concern.
 - **Stakes:** medium and real. A team will use this daily, mostly on **macOS**, meaningfully on
   **Windows**. Two things carry the stakes: a person's typed text, and a PAT with write access to
@@ -64,34 +80,52 @@ doesn't meet it, **say so** — don't quietly build on it. Full statement: the
 6. **Both platforms, every change.** Paths, keychain access, `.env` discovery, and filename
    handling work on macOS and Windows. Don't call a change done verified on only one.
 
-## The rules that apply from the Cirdia system
+## Engineering rules
 
-The [rulebook's](../cirdia-documentation/rulebook.md) **engineering standards and working
-agreement apply in full**. The ones that bite most often here:
+The ones that matter most often here:
 
 - **Security, secrets, and infrastructure change only on an explicit directive.** That includes
-  token storage, scopes, and anything about how the PAT is handled.
-- **Tests come with the change**; run the suite before calling it done. All-pass means all-pass.
+  token storage, scopes, and anything about how the PAT is handled. An idea discussed in
+  conversation, your own conclusion that something is broken, and silence are not directives. Say
+  what you think should change, show the evidence, recommend, and stop.
+- **Every route needs sign-in** unless the owner has approved an exception. Never add an open route
+  or remove a sign-in check without that approval. The approved open routes are the ones marked
+  `public` in the service.
+- **Raise security and privacy concerns before continuing**, not in a note at the end.
+- **A new third party is the owner's decision.** A new vendor, account, credential, or data feed
+  gets named in the ticket with what it gives, what it costs, and the alternative. Users' documents
+  and personal data never go to an analytics or error-tracking service.
+- **Conform to the repo.** Read the surrounding code first and match its patterns. If a pattern
+  looks wrong, flag it. Do not add a competing one.
+- **Tests come with the change**; run the suite before calling it done. All-pass means all-pass, with
+  no skipped tests and no "flaky, will retry".
+- **A data shape used by both the service and the web app changes on both sides in the same
+  commit.** Check the whole shape, not only the field you came for.
 - **Docs move with the code** — here that means the spec and the user-guide text.
-- **Config-as-code (#13):** non-secret config lives in committed files in one obvious place. The
+- **Config-as-code:** non-secret config lives in committed files in one obvious place. The
   token is the one legitimate out-of-band value.
 - **Verify before you claim**; a question you asked isn't answered until the human answers it.
 - **No tech-debt punts** — fix what you hit on the path of your work.
 
-**What does not apply:** the product-repo pipeline (tickets, tracks, trigger checks), the API
-gateway, `app_id`, and the engine. This is tooling, like `scripts-automations` — it talks straight
-to `api.github.com` by design, and GitHub is the platform this tool exists to front, not a
-third-party exception to argue about.
+GitHub is the platform this tool exists to front, and the tool talks to `api.github.com` by design.
 
 ## Working agreement
 
-- **Git is Mary's.** Prepare the change and write the commit message and a copyable PR
-  title/message; never commit, push, or merge unless she directs it.
+- **Git is the owner's.** Prepare the change and write the commit message and a copyable PR
+  title/message; never commit, push, or merge unless the owner directs it.
+- **Subagents get the same rules.** Put them in their prompts.
+- **Order and timing of delivery are the owner's call.** Say plainly what depends on what. Do not
+  drop work from scope because you think something else is not ready.
 - **Check in** where a question would get the real requirement instead of an assumption — the spec
   leaves decisions open on purpose.
 
-## When to go up to the hub
+## Reviews
 
-For work inside this repo, this file and the spec are enough. Open the
-[manifest](../cirdia-documentation/manifest.md) when work touches how Cirdia operates more broadly
-(the doc repos this tool writes to, review conventions, or anything cross-repo).
+Set the bar by who is harmed if the change is wrong. Take the most care with sign-in and tokens,
+access checks, path validation, publishing, deleting, and anything that could lose typed text.
+
+- For each finding, give the claim, the evidence with file and line, who is affected, and the fix.
+- Sort findings into: blocks the change, needs a ticket, or worth noting.
+- Say plainly what you could not verify.
+- Do not raise scale or load the tool does not have, or refactors for their own sake.
+- If something looks deliberate and is documented, it is not a finding.

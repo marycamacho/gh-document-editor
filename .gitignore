@@ -5,3 +5,7 @@ src-tauri/gen/schemas/
 .env
 .DS_Store
 *.local
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+service/worker-configuration.d.ts

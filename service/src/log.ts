@@ -1,0 +1,15 @@
+/**
+ * The only way the service writes logs. Fields are limited to event names,
+ * status numbers and GitHub's own error codes, so tokens, document text and
+ * image data have no path into the logs (spec section 8).
+ */
+export type LogEvent =
+  | "github_unreachable"
+  | "github_sign_in_refused"
+  | "github_token_does_not_expire"
+  | "session_unreadable"
+  | "unexpected_error";
+
+export function log(event: LogEvent, detail: { status?: number; code?: string } = {}): void {
+  console.error(JSON.stringify({ event, ...detail }));
+}

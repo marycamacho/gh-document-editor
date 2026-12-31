@@ -1,0 +1,54 @@
+/** Response and cookie helpers shared by every route. */
+import { SESSION_LIFETIME_MS } from "./session";
+import { ATTEMPT_LIFETIME_MS } from "./sign-in-attempt";
+
+// The __Host- prefix makes browsers insist on Secure, Path=/ and no Domain,
+// so no other site, including a subdomain, can set or replace these.
+export const SESSION_COOKIE = "__Host-wordwell";
+export const ATTEMPT_COOKIE = "__Host-wordwell-sign-in";
+
+const LIFETIME_MS = {
+  [SESSION_COOKIE]: SESSION_LIFETIME_MS,
+  [ATTEMPT_COOKIE]: ATTEMPT_LIFETIME_MS,
+};
+type CookieName = keyof typeof LIFETIME_MS;
+
+function cookie(name: CookieName, value: string, maxAgeSeconds: number): string {
+  return `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}`;
+}
+
+export function setCookie(response: Response, name: CookieName, value: string): void {
+  response.headers.append("Set-Cookie", cookie(name, value, LIFETIME_MS[name] / 1000));
+}
+
+export function clearCookie(response: Response, name: CookieName): void {
+  response.headers.append("Set-Cookie", cookie(name, "", 0));
+}
+
+/** The identifier in a cookie, or null when it is missing or not one of ours. */
+export function readCookie(request: Request, name: CookieName): string | null {
+  for (const pair of (request.headers.get("Cookie") ?? "").split(";")) {
+    const [key, value] = pair.trim().split("=", 2);
+    if (key === name && value && /^[\w-]{43}$/.test(value)) return value;
+  }
+  return null;
+}
+
+const PROBLEMS = {
+  not_found: [404, "That page or action does not exist."],
+  request_blocked: [403, "This request was blocked. Reload the page and try again."],
+  signed_out: [401, "You are signed out. Sign in to continue."],
+  too_many_requests: [429, "That was a lot of requests at once. Try again in a minute."],
+  github_unavailable: [503, "GitHub is not responding. Try again in a minute."],
+  unexpected: [500, "Something went wrong on our side. Try again in a minute."],
+} as const;
+export type Problem = keyof typeof PROBLEMS;
+
+export function problem(code: Problem): Response {
+  const [status, message] = PROBLEMS[code];
+  return Response.json({ error: code, message }, { status });
+}
+
+export function redirect(location: string): Response {
+  return new Response(null, { status: 302, headers: { Location: location } });
+}

@@ -208,6 +208,7 @@ The service stores sessions and tokens. It stores no documents and no images.
 - It is registered as public. A private GitHub App can be installed only on the account that owns it.
 - Permissions: Contents read and write, Pull requests read and write, Metadata read.
 - Sign-in uses the web sign-in flow with the app's secret key held by the service. The device code flow from version 0.1 is not used.
+- **Request user authorization during installation** is left off. Sign-in always starts from the app, so that every sign-in is checked.
 - A second registration of the GitHub App is used for development and testing, so the production secret key is never on a developer's machine.
 
 ### 7.4 GitHub calls
@@ -244,7 +245,7 @@ Sign-in and sessions:
 - Sign-in uses the `state` value and PKCE (a check that the browser finishing sign-in is the one that started it).
 - Tokens in the session store are encrypted with a key held in the host's secret storage.
 - Sign-out deletes the session on the service.
-- Expiring tokens are turned on for the GitHub App. GitHub issues tokens that last 8 hours, and the service renews them without the person noticing. If a renewal fails, the person signs in again and their text is kept. Version 0.1 used tokens that never expire.
+- Each sign-in asks GitHub for an expiring token (the `offline_access` scope). The setting for the whole GitHub App stays off until the desktop app is retired, because the desktop app cannot renew tokens. GitHub issues tokens that last 8 hours, and the service renews them without the person noticing. If a renewal fails, the person signs in again and their text is kept. Version 0.1 used tokens that never expire.
 
 Requests:
 
@@ -264,7 +265,7 @@ Browser:
 Operations:
 
 - Secrets live only in the host's secret storage. None are in the repository.
-- Logs never contain tokens, document text or image data.
+- Logs never contain tokens, document text or image data. The host's automatic request logs are turned off, because they record full addresses and the sign-in return address carries a one-time code.
 - Dependencies are locked and checked for known vulnerabilities in CI (the automated checks that run on each change).
 
 ## 9. Quality requirements

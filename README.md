@@ -1,18 +1,52 @@
-# Docs Editor
+# Wordwell
+
+This repository holds two things:
+
+- **The desktop app**, version 0.1.3, described in most of this file. Its spec is
+  [archived](docs/archive/spec-v0.1-desktop.md).
+- **The hosted service for the web app**, which will replace it. The spec is
+  [docs/spec.md](docs/spec.md). Setup and deployment steps are in
+  [docs/deployment.md](docs/deployment.md).
+
+## Web service
+
+A Cloudflare Worker in `service/`, with its settings in `wrangler.jsonc`. It handles sign-in and
+serves the page in `web/`, which is a placeholder for now.
+
+| Piece | Where |
+|---|---|
+| Security rules applied to every request | `service/src/router.ts` |
+| Sign-in and sign-out | `service/src/sign-in-routes.ts` |
+| Calls to GitHub's sign-in endpoints | `service/src/github-auth.ts` |
+| Signed-in sessions and token renewal | `service/src/session.ts` |
+| Page security headers | `web/_headers` |
+
+```bash
+npm install
+npm run service:check    # generate types and type check
+npm run service:test     # tests, with GitHub mocked
+npm run lint
+npm run service:dev      # http://localhost:8787, needs .dev.vars (see docs/deployment.md)
+```
+
+The checks run on every push to `main` and every pull request
+([.github/workflows/checks.yml](.github/workflows/checks.yml)).
+
+## Desktop app
 
 A small Tauri desktop app that lets non-technical team members edit and create markdown docs in a
 GitHub repo. Every edit lands on its own auto-created branch and arrives as a pull request — the
 person never sees git.
 
-Full product and technical spec: [docs/spec.md](docs/spec.md). Setup guide to send team members:
+Setup guide to send team members:
 [docs/user-guide.md](docs/user-guide.md). Agent working rules: [AGENTS.md](AGENTS.md).
 
-## Stack
+### Stack
 
 - **Tauri 2** desktop shell (macOS + Windows + Linux). Rust owns window management, `.env` config
   resolution, sign-in + token storage, and the **GitHub REST client** (reqwest) — all network
   traffic runs in the Rust layer, and the token never enters the webview.
-- **Auth:** GitHub App ("Cirdia Docs Editor") **device flow** — users approve once in the browser
+- **Auth:** GitHub App **device flow** — users approve once in the browser
   with a short code and stay signed in permanently (token expiration is disabled on the App).
   The token lives in an owner-only `auth.json` in the app data dir; no keychain, no OS prompts.
   One sign-in covers every library the App is installed on.
@@ -20,15 +54,13 @@ Full product and technical spec: [docs/spec.md](docs/spec.md). Setup guide to se
   Write / Split / Preview view modes. It talks to GitHub only through typed Tauri commands.
 - **GitHub REST API** for everything git: branch, commit, PR. No local clone, no git binary.
 
-## Run it locally
+### Run it locally
 
 Prereqs: Node 20+, Rust stable, and on macOS the Xcode command line tools.
 
 ```bash
 npm install
-npm run tauri:dev            # uses .env (defaults to cirdia-documentation)
-npm run tauri:dev:docs       # cirdia-wellness/cirdia-documentation
-npm run tauri:dev:writing    # marycamacho/writing
+npm run tauri:dev            # uses .env, or the built-in default library
 ```
 
 On first launch the app shows "Sign in with GitHub": a short code, approved once in the browser.
@@ -36,7 +68,7 @@ The team's libraries are baked in (`src-tauri/src/config.rs` `DEFAULTS`) — no 
 needed. An optional `.env` (repo root in dev; see `.env.example`) overrides the defaults: point
 at other repos, bypass sign-in with a `GITHUB_TOKEN`, or test another `GITHUB_APP_CLIENT_ID`.
 
-## Develop
+### Develop
 
 ```bash
 npm run test:run    # frontend unit tests (Vitest)
@@ -45,7 +77,7 @@ npm run test:all    # frontend tests + cargo test
 npm run tauri:build # desktop bundles (macOS/Windows)
 ```
 
-## Release
+### Release
 
 Releases are built by GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)):
 
@@ -72,14 +104,14 @@ building, local drafts) with tests alongside. UI components are in `src/componen
 side (`src-tauri/src/`) carries the GitHub client and has its own unit tests for the `.env`
 parser, base64 handling, path encoding, and stale-session detection.
 
-## Where things are
+### Where things are
 
 | Piece | Where |
 |---|---|
-| Branch/commit/PR naming (spec §3) | `src/lib/naming.ts` |
-| GitHub API call map (spec §4) | `src-tauri/src/github.rs` (Rust client) + `src/lib/github.ts` (typed command wrappers) |
-| Plain-language errors (spec §8) | `src/lib/errors.ts` |
+| Branch/commit/PR naming (archived spec §3) | `src/lib/naming.ts` |
+| GitHub API call map (archived spec §4) | `src-tauri/src/github.rs` (Rust client) + `src/lib/github.ts` (typed command wrappers) |
+| Plain-language errors (archived spec §8) | `src/lib/errors.ts` |
 | Draft persistence ("text is never lost") | `src/lib/localdb.ts` + autosave in `src/App.svelte` |
-| Screens (spec §7) | `src/App.svelte` + `src/components/` |
+| Screens (archived spec §7) | `src/App.svelte` + `src/components/` |
 | Sign-in (device flow) + token file | `src-tauri/src/auth.rs` |
 | `.env` loading | `src-tauri/src/config.rs` |

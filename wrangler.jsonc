@@ -1,0 +1,81 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The top level is local development (npm run service:dev). The two hosted
+  // environments are below. Cloudflare does not copy bindings into an
+  // environment, so each one repeats them in full.
+  // Deploying without naming an environment uses this name, so it can never
+  // overwrite the test or production service.
+  "name": "wordwell-local",
+  "main": "service/src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Cloudflare's automatic request logs include full addresses, and the
+  // sign-in return address carries a one-time code. Only our own log lines
+  // are kept (service/src/log.ts).
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
+  "assets": {
+    "directory": "./web",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/auth/*"]
+  },
+  "exports": {
+    "Session": { "type": "durable-object", "storage": "sqlite" },
+    "SignInAttempt": { "type": "durable-object", "storage": "sqlite" }
+  },
+  "vars": {
+    "APP_ORIGIN": "http://localhost:8787",
+    "GITHUB_CLIENT_ID": "REPLACE_WITH_TEST_CLIENT_ID"
+  },
+  "secrets": { "required": ["GITHUB_CLIENT_SECRET", "SESSION_KEY"] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "SESSIONS", "class_name": "Session" },
+      { "name": "SIGN_IN_ATTEMPTS", "class_name": "SignInAttempt" }
+    ]
+  },
+  "ratelimits": [
+    { "name": "VISITOR_LIMIT", "namespace_id": "7101", "simple": { "limit": 30, "period": 60 } },
+    { "name": "SESSION_LIMIT", "namespace_id": "7102", "simple": { "limit": 300, "period": 60 } }
+  ],
+  "env": {
+    "test": {
+      "name": "wordwell-test",
+      "routes": [{ "pattern": "test.wordwell.page", "custom_domain": true }],
+      "vars": {
+        "APP_ORIGIN": "https://test.wordwell.page",
+        "GITHUB_CLIENT_ID": "REPLACE_WITH_TEST_CLIENT_ID"
+      },
+      "secrets": { "required": ["GITHUB_CLIENT_SECRET", "SESSION_KEY"] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "SESSIONS", "class_name": "Session" },
+          { "name": "SIGN_IN_ATTEMPTS", "class_name": "SignInAttempt" }
+        ]
+      },
+      "ratelimits": [
+        { "name": "VISITOR_LIMIT", "namespace_id": "7201", "simple": { "limit": 30, "period": 60 } },
+        { "name": "SESSION_LIMIT", "namespace_id": "7202", "simple": { "limit": 300, "period": 60 } }
+      ]
+    },
+    "production": {
+      "name": "wordwell",
+      "routes": [{ "pattern": "wordwell.page", "custom_domain": true }],
+      "vars": {
+        "APP_ORIGIN": "https://wordwell.page",
+        "GITHUB_CLIENT_ID": "REPLACE_WITH_PRODUCTION_CLIENT_ID"
+      },
+      "secrets": { "required": ["GITHUB_CLIENT_SECRET", "SESSION_KEY"] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "SESSIONS", "class_name": "Session" },
+          { "name": "SIGN_IN_ATTEMPTS", "class_name": "SignInAttempt" }
+        ]
+      },
+      "ratelimits": [
+        { "name": "VISITOR_LIMIT", "namespace_id": "7301", "simple": { "limit": 30, "period": 60 } },
+        { "name": "SESSION_LIMIT", "namespace_id": "7302", "simple": { "limit": 300, "period": 60 } }
+      ]
+    }
+  }
+}

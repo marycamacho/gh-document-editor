@@ -11,6 +11,14 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:all": "npm run test:run && cd src-tauri && cargo test",
+    "lint": "eslint .",
+    "service:types": "wrangler types service/worker-configuration.d.ts",
+    "service:check": "npm run service:types && tsc -p service",
+    "service:test": "vitest run --config service/vitest.config.ts",
+    "service:dev": "wrangler dev",
+    "service:verify": "wrangler deploy --dry-run --env test && wrangler deploy --dry-run --env production",
+    "service:deploy:test": "wrangler deploy --env test",
+    "service:deploy:production": "wrangler deploy --env production",
     "preflight": "node scripts/preflight.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
@@ -30,14 +38,22 @@
     "svelte": "^5.46.1"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@eslint/js": "^10.0.1",
     "@sveltejs/vite-plugin-svelte": "^6.2.1",
     "@tauri-apps/cli": "^2.11.4",
     "@tsconfig/svelte": "^5.0.4",
     "@types/node": "^22.10.2",
+    "eslint": "^10.17.0",
     "svelte-check": "^4.0.0",
     "tslib": "^2.8.1",
     "typescript": "^5.7.2",
+    "typescript-eslint": "^8.79.0",
     "vite": "^7.3.0",
-    "vitest": "^4.0.16"
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  },
+  "overrides": {
+    "ws": "^8.23.4"
   }
 }

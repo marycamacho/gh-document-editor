@@ -2,7 +2,7 @@
 
 *Archived. This is the spec for the desktop app, versions 0.1.0 to 0.1.3. The current spec is [../spec.md](../spec.md). Code comments that cite section numbers (§3, §4, §8) refer to this file until the code is replaced.*
 
-A minimal Tauri desktop app that lets non-technical team members edit and create markdown docs in the Cirdia GitHub repo. Every edit lands on its own auto-created branch and arrives as a pull request. The person never sees git.
+A minimal Tauri desktop app that lets non-technical team members edit and create markdown docs in a GitHub repo. Every edit lands on its own auto-created branch and arrives as a pull request. The person never sees git.
 
 ---
 
@@ -14,7 +14,7 @@ A minimal Tauri desktop app that lets non-technical team members edit and create
 - No local clone or local git. All operations go through the GitHub REST API.
 - No merge conflict resolution UI. If the file changed upstream mid-edit, warn and offer "save anyway to my branch" (safe — it's their branch) or discard.
 - No image upload, no file rename/delete.
-- No arbitrary multi-repo support. The available libraries are baked into the app (§5.1) — **`cirdia-wellness/cirdia-documentation`** and **`marycamacho/writing`** — and the footer's library name is a click-to-switch menu across them: one active library at a time, one sign-in covering all of them. Adding a library is a code change plus a GitHub App install, not a UI flow.
+- No arbitrary multi-repo support. The available libraries are baked into the app (§5.1), and the footer's library name is a click-to-switch menu across them: one active library at a time, one sign-in covering all of them. Adding a library is a code change plus a GitHub App install, not a UI flow.
 - No review UI. Review happens in GitHub as normal.
 
 ---
@@ -73,10 +73,10 @@ Edge: person closes the window after commits but before submitting
 |---|---|---|
 | Branch name (edit) | `docs/<file-slug>-<YYYYMMDD-HHmm>` | `docs/onboarding-guide-20260813-1042` |
 | Branch name (new) | `docs/new-<file-slug>-<YYYYMMDD-HHmm>` | `docs/new-offboarding-checklist-20260813-1115` |
-| Commit message (new) | `Create <filename> — <name>, <date time>` | `Create offboarding-checklist.md — Ana, 2026-08-13 11:15` |
-| PR title (new) | `Docs: new <filename> (<name>)` | `Docs: new offboarding-checklist.md (Ana)` |
-| Commit message | `Update <filename> — <name>, <date time>` | `Update onboarding-guide.md — Ana, 2026-08-13 10:47` |
-| PR title | `Docs: update <filename> (<name>)` | `Docs: update onboarding-guide.md (Ana)` |
+| Commit message (new) | `Create <filename> — <name>, <date time>` | `Create offboarding-checklist.md — <name>, 2026-08-13 11:15` |
+| PR title (new) | `Docs: new <filename> (<name>)` | `Docs: new offboarding-checklist.md (<name>)` |
+| Commit message | `Update <filename> — <name>, <date time>` | `Update onboarding-guide.md — <name>, 2026-08-13 10:47` |
+| PR title | `Docs: update <filename> (<name>)` | `Docs: update onboarding-guide.md (<name>)` |
 | Merge strategy | Whatever the repo default is; multi-commit PRs are fine | — |
 
 `<file-slug>` = filename lowercased, extension dropped, non-alphanumerics → `-`.
@@ -103,7 +103,7 @@ Timestamps in the person's local timezone.
 
 - **Front end:** Svelte 5 + CodeMirror 6 (`@codemirror/lang-markdown`), with Write / Split / Preview view modes (`marked` + DOMPurify for the rendered side). Milkdown is an alternative if a WYSIWYG feel is wanted later; v1 ships source-with-preview.
 - **GitHub client:** in the **Rust layer** (`reqwest`), matching the pattern of every app in the ecosystem — all network traffic from Rust. The webview invokes typed Tauri commands; **the token never enters the webview at all** — sign-in happens Rust-side via the device flow, and the webview only ever sees the short user code. Plain-language error mapping stays in the front end, keyed off the structured `{kind, status, message}` errors the Rust side returns.
-- **Auth:** GitHub App ("Cirdia Docs Editor", Client ID baked into the build) with **device flow** — the person approves once in the browser with a short code; token expiration is disabled on the App registration, so the sign-in is permanent until revoked. The token is stored in an owner-only (0600) `auth.json` in the app data dir — no OS keychain, so no permission prompts, on any platform, dev or shipped. One sign-in covers every installed library. `GITHUB_TOKEN` in `.env` remains a dev/power-user override.
+- **Auth:** GitHub App (Client ID baked into the build) with **device flow** — the person approves once in the browser with a short code; token expiration is disabled on the App registration, so the sign-in is permanent until revoked. The token is stored in an owner-only (0600) `auth.json` in the app data dir — no OS keychain, so no permission prompts, on any platform, dev or shipped. One sign-in covers every installed library. `GITHUB_TOKEN` in `.env` remains a dev/power-user override.
 - **Rust side:** window management, config resolution, device-flow auth + token file, and the GitHub client. No git2, no shell-outs.
 - **State:** in-memory + webview localStorage for display name, draft buffers, and session records; the token lives only in the app-data token file (or the `.env` override).
 
@@ -130,7 +130,7 @@ Note on `PUT /contents`: each save must send the *current* blob `sha` of the fil
 
 ### 5.1 Zero user configuration (config-as-code)
 
-**Users configure nothing.** The libraries are a fact about the product — the GitHub App is installed on exactly these repos — so they are **baked into the app** (`src-tauri/src/config.rs` `DEFAULTS`): `cirdia-wellness/cirdia-documentation` as the primary, `marycamacho/writing` in the switcher, branch `main`, prefix `docs/`. A fresh install's first screen is the sign-in, and the GitHub App installation, not config, is the real access boundary. Adding a library later = install the App on it + one line in `DEFAULTS`.
+**Users configure nothing.** The libraries are a fact about the product — the GitHub App is installed on exactly these repos — so they are **baked into the app** (`src-tauri/src/config.rs` `DEFAULTS`): one primary library, one more in the switcher, branch `main`, prefix `docs/`. A fresh install's first screen is the sign-in, and the GitHub App installation, not config, is the real access boundary. Adding a library later = install the App on it + one line in `DEFAULTS`.
 
 **Auth decision (supersedes the PAT/keychain design):** sign-in is a **GitHub App device flow**. On launch the app connects with the stored sign-in; with none stored it shows the sign-in screen (name + "Sign in with GitHub" → short code → browser approval). The resulting non-expiring user token is written to an owner-only `auth.json` in the app data dir.
 
@@ -146,10 +146,10 @@ A `.env` next to the app (repo root in dev) overrides the baked defaults; a real
 maintained at [user-guide.md](user-guide.md) — that's the file to send people. Keep the two in
 sync when either changes.*
 
-> **Before you start:** you need a GitHub account, and the team lead must have given it access to the documents. If you can open the repo page your team lead sent you (e.g. github.com/cirdia-wellness/cirdia-documentation), you're set.
+> **Before you start:** you need a GitHub account, and the team lead must have given it access to the documents. If you can open the repo page your team lead sent you, you're set.
 >
 > 1. Open the Docs Editor app.
-> 2. Type your name (this is how your edits are labeled — e.g. "Ana").
+> 2. Type your name (this is how your edits are labeled).
 > 3. Click **Sign in with GitHub**.
 > 4. The app shows a short code, something like `B4XR-9KQP`. Click the code to copy it.
 > 5. Click **Open GitHub in your browser**. A GitHub page appears asking for the code.
@@ -162,7 +162,7 @@ sync when either changes.*
 >
 > **If the browser says the code expired:** codes are only valid for a few minutes — go back to the app and click the sign-in button again for a fresh one.
 
-*(Infra note for Mary: the "Cirdia Docs Editor" GitHub App — owned by @marycamacho, Client ID `Iv23liW7NEzKZeoZUVa0`, baked into `src-tauri/src/auth.rs` — has device flow enabled, user-token expiration disabled, Contents + Pull requests read/write, installable on Any account, no webhook, no private key. Installed on `cirdia-wellness/cirdia-documentation` and `marycamacho/writing`. Adding a library later = install the App on that repo. Kill switches: the user revokes under Settings → Applications, or you uninstall the App from the repo.)*
+*(Infra note: the GitHub App — Client ID baked into `src-tauri/src/auth.rs` — has device flow enabled, user-token expiration disabled, Contents + Pull requests read/write, installable on Any account, no webhook, no private key. Installed on the two libraries. Adding a library later = install the App on that repo. Kill switches: the user revokes under Settings → Applications, or you uninstall the App from the repo.)*
 
 ### 6.1 (removed) Library configuration for users
 
@@ -179,7 +179,7 @@ Gone by design — users configure nothing (§5.1). The app ships knowing its li
 4. **Submitted** — checkmark, PR link, "Back to documents" button.
 5. **Resume prompt** — appears on launch if unsubmitted `docs/*` branches by this user exist.
 
-Design: follow the frontend-design skill / Cirdia app conventions; keep it to one accent color, system font stack is fine for v1.
+Design: follow the frontend-design skill; keep it to one accent color, system font stack is fine for v1.
 
 ---
 
@@ -188,7 +188,7 @@ Design: follow the frontend-design skill / Cirdia app conventions; keep it to on
 | Failure | Behavior |
 |---|---|
 | Sign-in revoked (401) | Stored token is forgotten; route to the sign-in screen — signing in again fully recovers |
-| No repo access (404 on repo) | "Ask Mary to add you to the docs repo" message |
+| No repo access (404 on repo) | "Ask your team lead to add you to the docs repo" message |
 | Network offline | Save button disabled with tooltip; editor buffer is preserved; retry banner |
 | File changed on main during session (409 / sha mismatch on branch — shouldn't happen; on PR it becomes a normal conflict) | PR is still created; note in PR body "may need conflict resolution" |
 | Rate limit | Show "GitHub is asking us to slow down — try again in a minute" |
@@ -217,7 +217,7 @@ Roughly 2–3 focused days end to end.
 ## 10. Decisions (resolved 2026-08-13)
 
 - [x] ~~**Token storage: both.** `.env` / keychain / per-repo keychain entries.~~ **Superseded 2026-08-13 (same day, after live testing):** the PAT + keychain design is replaced by **GitHub App device-flow sign-in** (§5.1, §6). Reasons: macOS keychain ACL password prompts (unfixable for unsigned dev builds), the PAT-creation burden on non-technical users, and fine-grained PATs being scoped to a single resource owner while the two libraries have different owners. The GitHub App gives one browser sign-in, non-expiring tokens (expiration disabled on the registration, matching the low-risk write-only-docs threat model), one sign-in covering all libraries, and a plain owner-only token file with zero OS prompts.
-- [x] **Target repos:** `cirdia-wellness/cirdia-documentation` and `marycamacho/writing` — one repo per install via config. `DOCS_ROOT`: whole repo (both repos hold markdown throughout, not under a single `/docs` folder).
+- [x] **Target repos:** two repositories — one repo per install via config. `DOCS_ROOT`: whole repo (both repos hold markdown throughout, not under a single `/docs` folder).
 - [x] **Build targets:** Tauri desktop for macOS and Windows; Linux (AppImage/deb/rpm) added to the release matrix 2026-08-13.
 - [x] **PR reviewer:** none requested by the app. Review assignment is left to repo defaults/CODEOWNERS.
 - [x] **Token expiration: no expiration.** Now enforced structurally: user-token expiration is disabled on the GitHub App registration. Revocation (user's GitHub settings, or uninstalling the App) is the recovery path for a lost machine.
