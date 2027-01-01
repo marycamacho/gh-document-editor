@@ -1,4 +1,5 @@
 import { documentRoutes } from "./documents";
+import { publishRoutes } from "./publish";
 import { repositoryRoutes } from "./repositories";
 import { handleRequest, type Route } from "./router";
 import { signInRoutes } from "./sign-in-routes";
@@ -6,8 +7,14 @@ import { signInRoutes } from "./sign-in-routes";
 export { Session } from "./session";
 export { SignInAttempt } from "./sign-in-attempt";
 
-const routes: readonly Route[] = [...signInRoutes, ...repositoryRoutes, ...documentRoutes];
+const routes: readonly Route[] = [...signInRoutes, ...repositoryRoutes, ...documentRoutes, ...publishRoutes];
 
 export default {
-  fetch: (request, env) => handleRequest(routes, request, env),
+  fetch(request, env, context) {
+    const response = handleRequest(routes, request, env);
+    // Finish even if the person's connection drops, so a publish is not left
+    // halfway with its temporary branch still there.
+    context.waitUntil(response);
+    return response;
+  },
 } satisfies ExportedHandler<Env>;

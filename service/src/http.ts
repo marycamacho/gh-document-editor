@@ -1,5 +1,5 @@
 /** Response and cookie helpers shared by every route. */
-import type { ProblemAnswer, ProblemCode } from "../../shared/api";
+import type { ProblemAnswer, ProblemCode, Refusal } from "../../shared/api";
 import { SESSION_LIFETIME_MS } from "./session";
 import { ATTEMPT_LIFETIME_MS } from "./sign-in-attempt";
 
@@ -50,7 +50,7 @@ const PROBLEMS: Record<ProblemCode, readonly [status: number, message: string]> 
   ],
   repository_unusable: [
     409,
-    "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.",
+    "This repository cannot be used with Wordwell because it has rules that prevent saving to it. Wordwell works with repositories that allow saving directly, or through pull requests that need no approvals and no checks.",
   ],
   read_only: [403, "You can read this repository, but you cannot change it."],
   too_many_repositories: [
@@ -62,12 +62,23 @@ const PROBLEMS: Record<ProblemCode, readonly [status: number, message: string]> 
     "This document is no longer here. It may have been moved, renamed or deleted.",
   ],
   path_not_allowed: [400, "Wordwell cannot open this file. It opens markdown documents only."],
+  text_not_readable: [400, "Wordwell could not read this text, so it was not saved."],
+  document_changed: [
+    409,
+    "This document changed while you were editing, so your changes were not saved. They are still here, on this device.",
+  ],
+  document_moved: [
+    409,
+    "This document was moved, renamed or deleted while you were editing, so your changes were not saved. They are still here, on this device.",
+  ],
+  name_taken: [409, "A document with this name is already in this folder. Choose another name."],
+  publish_refused: [409, "Your changes could not be saved."],
   unexpected: [500, "Something went wrong on our side. Try again in a minute."],
 };
 
-export function problem(code: ProblemCode): Response {
+export function problem(code: ProblemCode, refusal?: Refusal): Response {
   const [status, message] = PROBLEMS[code];
-  return Response.json({ error: code, message } satisfies ProblemAnswer, { status });
+  return Response.json({ error: code, message, refusal } satisfies ProblemAnswer, { status });
 }
 
 export function redirect(location: string): Response {

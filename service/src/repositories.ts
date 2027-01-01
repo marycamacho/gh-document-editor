@@ -6,6 +6,8 @@
 import type {
   Access,
   AddedAnswer,
+  CanPublishAnswer,
+  Refusal,
   RepositoriesAnswer,
   RepositoryView,
 } from "../../shared/api";
@@ -22,6 +24,8 @@ import type { RepositoryContext, Route, SignedInContext } from "./router";
 export type RepositoryStatus = "unchecked" | "usable" | "unusable" | "failed";
 /** How a publish reaches the default branch (spec section 3.3). */
 export type Publishing = "direct" | "pull-request";
+/** The ways GitHub can merge a pull request. */
+export type MergeMethod = "squash" | "rebase" | "merge";
 
 export interface Repository {
   owner: string;
@@ -31,6 +35,8 @@ export interface Repository {
   status: RepositoryStatus;
   /** Set once the rules check finds the repository usable. */
   publishing?: Publishing;
+  /** The merge methods its rules allow. The repository's own settings can allow fewer. */
+  mergeMethods?: MergeMethod[];
   /** The GitHub App installation that gives Wordwell access to it. */
   installationId: number;
   /** Where its owner or an admin can remove Wordwell from it on GitHub. */
@@ -75,7 +81,7 @@ interface GitHubInstallation {
 
 interface GitHubRepo {
   name: string;
-  owner: { login: string };
+  owner: { login: string; type?: string };
   default_branch: string;
   archived?: boolean;
   permissions?: { push?: boolean };
@@ -187,6 +193,7 @@ const BRANCH_PROTECTION_QUERY = `query($owner: String!, $name: String!, $ref: St
         requiredStatusCheckContexts
         requiresCodeOwnerReviews
         requiresConversationResolution
+        requiresLinearHistory
         requiresSignatures
         viewerCanPush
       }
@@ -199,6 +206,7 @@ interface RefUpdateRule {
   requiredStatusCheckContexts: (string | null)[] | null;
   requiresCodeOwnerReviews: boolean;
   requiresConversationResolution: boolean;
+  requiresLinearHistory: boolean;
   requiresSignatures: boolean;
   viewerCanPush: boolean;
 }
@@ -211,6 +219,7 @@ interface RulesetRule {
 /** What the rules allow: how to publish, and whether this person may only read. */
 export interface Allowed {
   publishing: Publishing;
+  mergeMethods: MergeMethod[];
   readOnly: boolean;
 }
 
@@ -241,7 +250,10 @@ function pullRequestNeedsNobody({ parameters = {} }: RulesetRule): boolean {
 }
 
 /** What the older protection allows, or null if it stops both ways of publishing. */
-function protectionAllows(rule: RefUpdateRule, access: Access): Allowed | null {
+function protectionAllows(
+  rule: RefUpdateRule,
+  access: Access,
+): Omit<Allowed, "mergeMethods"> | null {
   if (
     (rule.requiredStatusCheckContexts?.length ?? 0) > 0 ||
     rule.requiresCodeOwnerReviews ||
@@ -282,9 +294,16 @@ export async function publishingAllowed(
   // has none, and only the older protection can apply.
   if (!rules.ok && rules.reason !== "plan_required") return rules;
   let publishing: Publishing = "direct";
+  // Squash first: it adds one change to the branch for each publish.
+  let mergeMethods: MergeMethod[] = ["squash", "rebase", "merge"];
+  const needsLinearHistory = () => (mergeMethods = mergeMethods.filter((m) => m !== "merge"));
   for (const rule of rules.ok ? rules.value : []) {
-    if (rule.type === "pull_request" && pullRequestNeedsNobody(rule)) publishing = "pull-request";
-    else if (!HARMLESS_RULES.has(rule.type)) return { ok: true, value: null };
+    if (rule.type === "required_linear_history") needsLinearHistory();
+    if (rule.type === "pull_request" && pullRequestNeedsNobody(rule)) {
+      publishing = "pull-request";
+      const allowed = rule.parameters?.allowed_merge_methods;
+      if (Array.isArray(allowed)) mergeMethods = mergeMethods.filter((m) => allowed.includes(m));
+    } else if (!HARMLESS_RULES.has(rule.type)) return { ok: true, value: null };
   }
 
   const protection = await github.graphql<{
@@ -293,13 +312,15 @@ export async function publishingAllowed(
   if (!protection.ok) return protection;
   if (!protection.value.repository) return { ok: false, reason: "gone" };
   const rule = protection.value.repository.ref?.refUpdateRule;
-  if (!rule) return { ok: true, value: { publishing, readOnly: false } };
+  if (!rule) return { ok: true, value: { publishing, mergeMethods, readOnly: false } };
+  if (rule.requiresLinearHistory) needsLinearHistory();
   const older = protectionAllows(rule, repository.access);
   if (!older) return { ok: true, value: null };
   return {
     ok: true,
     value: {
       publishing: older.publishing === "pull-request" ? older.publishing : publishing,
+      mergeMethods,
       readOnly: older.readOnly,
     },
   };
@@ -327,6 +348,7 @@ export async function apiProblemResponse(
       return problem("too_many_repositories");
     case "gone":
     case "conflict":
+    case "refused":
     case "plan_required":
     case "forbidden":
     case "unavailable":
@@ -370,6 +392,7 @@ async function checkRules(
       repository.status = allowed.value ? "usable" : "unusable";
       if (allowed.value) {
         repository.publishing = allowed.value.publishing;
+        repository.mergeMethods = allowed.value.mergeMethods;
         if (allowed.value.readOnly) repository.access = "read";
       }
     } else if (allowed.reason === "gone") {
@@ -523,7 +546,7 @@ export async function openRepository(
  * is still there and only the file is missing.
  */
 export async function problemWithRepository(context: RepositoryContext): Promise<Response | null> {
-  const { github, repository, session } = context;
+  const { github, repository } = context;
   const found = await github.get<GitHubRepo>(repositoryPath(repository));
   if (found.ok) {
     // The default branch was renamed or changed. Refresh looks it up again and
@@ -533,12 +556,67 @@ export async function problemWithRepository(context: RepositoryContext): Promise
       : problem("repository_not_checked");
   }
   if (found.reason !== "gone") return apiProblemResponse(found.reason, context);
-  const list = await session.repositoryList();
-  if (list) {
-    list.repositories = list.repositories.filter((r) => key(r) !== key(repository));
-    await session.saveRepositoryList(list, list.version);
-  }
+  await updateList(context, () => []);
   return problem("repository_not_found");
+}
+
+/** Replaces this repository in the person's list with what `change` returns for it. */
+async function updateList(
+  { session, repository }: RepositoryContext,
+  change: (r: Repository) => Repository[],
+): Promise<void> {
+  const list = await session.repositoryList();
+  if (!list) return;
+  list.repositories = list.repositories.flatMap((r) =>
+    key(r) === key(repository) ? change(r) : [r],
+  );
+  await session.saveRepositoryList(list, list.version);
+}
+
+export type PublishCheck =
+  | { allowed: Allowed; ownerIs: Refusal["ownerIs"] }
+  | { refusal: Omit<Refusal, "reason"> }
+  | Response;
+
+/**
+ * Asks GitHub whether this person can publish to this repository now, and how.
+ * Permissions and rules can change after the list was fetched (spec section 3.2).
+ * The list is updated with the answer. A Response means GitHub did not say.
+ */
+export async function checkPublishing(context: RepositoryContext): Promise<PublishCheck> {
+  const { github, repository } = context;
+  const found = await github.get<GitHubRepo>(repositoryPath(repository));
+  if (!found.ok && found.reason !== "gone") return apiProblemResponse(found.reason, context);
+  const ownerIs =
+    found.ok && found.value.owner.type === "Organization" ? "organization" : "person";
+  const readOnly = async (cause: Refusal["cause"]): Promise<PublishCheck> => {
+    await updateList(context, (r) => [{ ...r, access: "read" }]);
+    return { refusal: { cause, ownerIs } };
+  };
+  if (!found.ok) return { refusal: { cause: "access", ownerIs } };
+  if (found.value.archived) return readOnly("archived");
+  if (!found.value.permissions?.push) return readOnly("access");
+
+  const rules = await publishingAllowed(github, { ...repository, access: "write" });
+  if (!rules.ok) return apiProblemResponse(rules.reason, context);
+  const allowed = rules.value;
+  // The next Refresh takes a repository with such rules off the list. Until
+  // then the person can still read it.
+  if (!allowed) return { refusal: { cause: "rules", ownerIs } };
+  if (allowed.readOnly) return readOnly("access");
+  const { publishing, mergeMethods } = allowed;
+  await updateList(context, (r) => [{ ...r, access: "write", publishing, mergeMethods }]);
+  return { allowed, ownerIs };
+}
+
+/** Asked when the person starts a change, before the editor opens. */
+async function canPublish(context: RepositoryContext): Promise<Response> {
+  if (context.repository.access === "read") {
+    return Response.json({ canPublish: false } satisfies CanPublishAnswer);
+  }
+  const check = await checkPublishing(context);
+  if (check instanceof Response) return check;
+  return Response.json({ canPublish: "allowed" in check } satisfies CanPublishAnswer);
 }
 
 export const repositoryRoutes: Route[] = [
@@ -566,5 +644,12 @@ export const repositoryRoutes: Route[] = [
     access: "repository",
     needs: "read",
     handle: ({ repository }) => Response.json({ repository: view(repository) }),
+  },
+  {
+    method: "GET",
+    path: "/api/can-publish",
+    access: "repository",
+    needs: "read",
+    handle: canPublish,
   },
 ];

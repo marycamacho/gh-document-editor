@@ -54,6 +54,28 @@ export interface TreeAnswer {
   complete: boolean;
 }
 
+/** GET /api/can-publish */
+export interface CanPublishAnswer {
+  canPublish: boolean;
+}
+
+/** PUT /api/document */
+export interface PublishAnswer {
+  /** Git's identifier for the document's new content. */
+  version: string;
+}
+
+/**
+ * Why GitHub will not take a change until an owner or admin acts (spec section 4.3).
+ * The web app turns it into a message for them.
+ */
+export interface Refusal {
+  cause: "rules" | "access" | "archived";
+  ownerIs: "person" | "organization";
+  /** GitHub's own words, or "" if it gave none. */
+  reason: string;
+}
+
 export type ProblemCode =
   | "not_found"
   | "request_blocked"
@@ -69,10 +91,17 @@ export type ProblemCode =
   | "too_many_repositories"
   | "document_not_found"
   | "path_not_allowed"
+  | "text_not_readable"
+  | "document_changed"
+  | "document_moved"
+  | "name_taken"
+  | "publish_refused"
   | "unexpected";
 
 /** Every answer that is not a success. */
 export interface ProblemAnswer {
   error: ProblemCode;
   message: string;
+  /** Only with `publish_refused`. */
+  refusal?: Refusal;
 }

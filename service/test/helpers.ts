@@ -15,6 +15,8 @@ export type Answer =
   | { html: string; status: number }
   /** A file in the raw format. */
   | { raw: string }
+  /** Status 204, with nothing in it. */
+  | { empty: true }
   | { networkError: true };
 
 function toResponse(answer: Answer): Response {
@@ -25,6 +27,7 @@ function toResponse(answer: Answer): Response {
       headers: { "Content-Type": "application/vnd.github.raw+json; charset=utf-8" },
     });
   }
+  if ("empty" in answer) return new Response(null, { status: 204 });
   return Response.json(answer.json, { status: answer.status ?? 200, headers: answer.headers });
 }
 

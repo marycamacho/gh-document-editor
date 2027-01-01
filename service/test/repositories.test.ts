@@ -45,6 +45,7 @@ const NO_PROTECTION = {
   requiredStatusCheckContexts: [] as string[],
   requiresCodeOwnerReviews: false,
   requiresConversationResolution: false,
+  requiresLinearHistory: false,
   requiresSignatures: false,
   viewerCanPush: true,
 };
@@ -206,7 +207,7 @@ const open = (browser: Browser, repository: string) =>
 const UNUSABLE = {
   error: "repository_unusable",
   message:
-    "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.",
+    "This repository cannot be used with Wordwell because it has rules that prevent saving to it. Wordwell works with repositories that allow saving directly, or through pull requests that need no approvals and no checks.",
 };
 
 describe("the repository list", () => {
@@ -409,8 +410,9 @@ describe("how a repository publishes", () => {
       installationUrl: "https://github.com/settings/installations/1",
     });
   };
-  const direct = { publishing: "direct", readOnly: false };
-  const viaPullRequest = { publishing: "pull-request", readOnly: false };
+  const mergeMethods = expect.any(Array);
+  const direct = { publishing: "direct", readOnly: false, mergeMethods };
+  const viaPullRequest = { publishing: "pull-request", readOnly: false, mergeMethods };
 
   it.each([
     [
@@ -464,6 +466,39 @@ describe("how a repository publishes", () => {
     ["the last push approved by someone else", pr(0, { require_last_push_approval: true })],
   ])("refuses a pull request rule that requires %s", async (_, rule) => {
     expect(await check(repo("f", { rulesets: [rule] }))).toEqual({ ok: true, value: null });
+  });
+});
+
+describe("the ways a pull request can be merged", () => {
+  it.each<[string, Partial<Repo>, string[]]>([
+    ["are all three without rules about them", {}, ["squash", "rebase", "merge"]],
+    [
+      "are the ones a ruleset allows",
+      { rulesets: [pr(0, { allowed_merge_methods: ["merge", "rebase"] })] },
+      ["rebase", "merge"],
+    ],
+    [
+      "leave out a merge commit when a ruleset needs a simple history",
+      { rulesets: [pr(0), "required_linear_history"] },
+      ["squash", "rebase"],
+    ],
+    [
+      "leave out a merge commit when older protection needs a simple history",
+      { protection: { requiredApprovingReviewCount: 0, requiresLinearHistory: true } },
+      ["squash", "rebase"],
+    ],
+  ])("%s", async (_, extra, mergeMethods) => {
+    github.install(repo("a", extra));
+    const allowed = await publishingAllowed(new GitHubApi(ANA), {
+      owner: "team",
+      name: "a",
+      defaultBranch: "main",
+      access: "write",
+      status: "unchecked",
+      installationId: 1,
+      installationUrl: "",
+    });
+    expect(allowed).toMatchObject({ ok: true, value: { mergeMethods } });
   });
 });
 
