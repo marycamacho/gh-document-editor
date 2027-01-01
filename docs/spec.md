@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in and the repository list are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, and browsing and reading are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -121,7 +121,7 @@ The person taps **Sign in with GitHub** and approves the app once. They return s
 - The repository shows as a tree of folders and documents. A filter box narrows it by name.
 - Tapping a document shows it as a formatted page. Where the document has an image, the page shows the image's description and says that images are not shown yet.
 - Mermaid diagrams, which are written as text in the document, show as diagrams. If one cannot be drawn, the page shows its text and says so. In the editor they are edited as text, and Preview shows the diagram.
-- A link to another document in the repository opens it in the app. Other links open in a new browser tab.
+- A link to another document in the repository opens it in the app. Other links open in a new browser tab. A link to a file the app does not show opens that file on GitHub.
 - On a phone, the tree and the document are separate screens. On a wide screen they sit side by side.
 
 ### 4.3 Edit and publish a document
@@ -285,6 +285,7 @@ It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 out
 | Check that the person can still publish, when they start a change | `GET /repos/{o}/{r}` for `permissions.push` and `archived`, and `refUpdateRule` in GraphQL for `viewerCanPush`, so branch protection that now leaves them out is caught too |
 | Tree | `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1` |
 | Read a document | `GET /repos/{o}/{r}/contents/{path}` in the raw format. The default format has no content for files over 1 MB |
+| Tell a missing document from lost access | `GET /repos/{o}/{r}`, when GitHub answers 404 for the tree or a document. If the default branch has changed, the person is asked to tap Refresh |
 | Check for a newer version | `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
 | Get the version an edit started from | `GET /repos/{o}/{r}/git/blobs/{sha}` |
 | Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action |
@@ -312,7 +313,7 @@ Requests:
 - Every route that changes something checks the request origin and requires a custom header, which blocks requests forged by other sites.
 - Every route except sign-in checks that the repository is in the person's list before it calls GitHub.
 - Every change is refused by the service if the repository is read-only for the person or cannot be used (section 3.3).
-- The service checks every path. A path must not contain `..`, and no part may start with a dot. It must end in `.md`. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
+- The service checks every path. No part of a path may be empty or start with a dot. This also refuses `..`, which means "the folder above". Two dots inside a name, as in `notes..md`, are allowed. It must end in `.md`. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
 - The app writes only to the default branch, and to temporary branches named `wordwell/<random>` for pull requests, which it deletes once merged or refused. It never forces a change.
 - Who is editing is shown only to people who can open that repository.
 - Requests are rate limited.
@@ -346,6 +347,7 @@ Operations:
 |---|---|
 | Session expired | The sign-in screen. Their text is restored after sign-in |
 | Access to a repository removed | "You no longer have access to this repository." It leaves the list |
+| Document no longer there, for example from an old link | "This document is no longer here. It may have been moved, renamed or deleted." The tree is updated |
 | Adding a repository | Before GitHub opens: "You need to be an owner or admin of the repository to add it." |
 | Repository cannot be used | When it is added: "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.", with a link to remove it on GitHub. It never appears in the list and cannot be opened |
 | Not an owner or admin, so GitHub sent a request instead | "GitHub sent your request to the organization's owners. The repository appears here after they add it." |
@@ -382,20 +384,20 @@ Done:
 
 - [#1](https://github.com/marycamacho/gh-document-editor/issues/1) Service base: hosting, sign-in and automated checks
 - [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Repository list and adding a repository
+- [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
 
 First, so that people can start using it:
 
-1. [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
-2. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
-3. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
-4. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Installable app and user guide
-5. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+1. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
+2. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
+3. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Installable app and user guide
+4. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
 
 Then, to complete version 1.0.0:
 
-6. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
-7. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
-8. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+5. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
+6. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
+7. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
 

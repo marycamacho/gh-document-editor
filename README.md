@@ -10,8 +10,9 @@ This repository holds two things:
 
 ## Web service
 
-A Cloudflare Worker in `service/`, with its settings in `wrangler.jsonc`. It handles sign-in and the
-repository list, and serves the page in `web/`, which is a placeholder for now.
+A Cloudflare Worker in `service/`, with its settings in `wrangler.jsonc`. It handles sign-in, the
+repository list, and listing and reading documents. It also serves the web app, which is built from
+`web/` into `web/dist/`.
 
 | Piece | Where |
 |---|---|
@@ -21,12 +22,20 @@ repository list, and serves the page in `web/`, which is a placeholder for now.
 | Signed-in sessions and token renewal | `service/src/session.ts` |
 | Calls to GitHub's API, within the free plan's request limit | `service/src/github-api.ts` |
 | Repository list, rules check, and the shared check every repository route uses | `service/src/repositories.ts` |
-| Page security headers | `web/_headers` |
+| Listing documents and reading one | `service/src/documents.ts` |
+| Types and path rules used by both the service and the web app | `shared/` |
+| Screens | `web/src/App.svelte` and `web/src/components/` |
+| Turning a document into a safe page | `web/src/lib/render.ts` |
+| Mermaid diagrams | `web/src/lib/diagrams.ts` |
+| Where links in a document go | `web/src/lib/links.ts` |
+| Page security headers | `web/public/_headers` |
 
 ```bash
 npm install
 npm run service:check    # generate types and type check
 npm run service:test     # tests, with GitHub mocked
+npm run web:check        # type check the web app
+npm run web:test         # web app tests
 npm run lint
 npm run service:dev      # http://localhost:8787, needs .dev.vars (see docs/deployment.md)
 ```

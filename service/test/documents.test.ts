@@ -1,0 +1,254 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ProblemAnswer, TreeAnswer } from "../../shared/api";
+import { type Answer, Browser, mockGitHub, tokenAnswer } from "./helpers";
+
+const NOT_FOUND: Answer = { json: { message: "Not Found" }, status: 404 };
+const TREE = "/repos/team/handbook/git/trees/refs%2Fheads%2Fmain?recursive=1";
+const REPOSITORY = "/repos/team/handbook";
+
+/** GitHub with one repository, team/handbook, that Ana can use. Each test changes an answer. */
+let github: {
+  tree: Answer;
+  /** By path in the repository, still encoded as it was sent. */
+  files: Record<string, Answer>;
+  repository: Answer;
+  push: boolean;
+};
+let calls: string[];
+let logged: string[];
+
+const file = (path: string, mode = "100644") => ({ path, mode, type: "blob" });
+const tree = (...entries: unknown[]): Answer => ({ json: { truncated: false, tree: entries } });
+
+beforeEach(() => {
+  github = {
+    tree: tree(),
+    files: {},
+    repository: { json: { default_branch: "main" } },
+    push: true,
+  };
+  logged = [];
+  vi.spyOn(console, "error").mockImplementation((line: string) => void logged.push(line));
+  ({ apiRequests: calls } = mockGitHub({
+    tokens: [tokenAnswer(1)],
+    api: (request) => {
+      const url = new URL(request.url);
+      const path = url.pathname + url.search;
+      if (url.pathname === "/user/installations") {
+        const installation = { id: 1, account: { login: "team" }, target_type: "Organization" };
+        return { json: { installations: [installation] } };
+      }
+      if (url.pathname === "/user/installations/1/repositories") {
+        const handbook = {
+          name: "handbook",
+          owner: { login: "team" },
+          default_branch: "main",
+          permissions: { push: github.push },
+        };
+        return { json: { repositories: [handbook] } };
+      }
+      if (url.pathname.startsWith("/repos/team/handbook/rules/")) return { json: [] };
+      if (url.pathname === "/graphql") {
+        return { json: { data: { repository: { ref: { refUpdateRule: null } } } } };
+      }
+      if (path === TREE) return github.tree;
+      if (path === REPOSITORY) return github.repository;
+      const contents = /^\/repos\/team\/handbook\/contents\/(.*)$/.exec(url.pathname);
+      if (contents) {
+        expect(url.searchParams.get("ref")).toBe("refs/heads/main");
+        expect(request.headers.get("Accept")).toBe("application/vnd.github.raw+json");
+        return github.files[contents[1]!] ?? NOT_FOUND;
+      }
+      return undefined;
+    },
+  }));
+});
+
+async function signedIn(): Promise<Browser> {
+  const browser = new Browser();
+  await browser.signIn();
+  return browser;
+}
+const listDocuments = (browser: Browser, repository = "team/handbook") =>
+  browser.request(`/api/tree?${new URLSearchParams({ repository }).toString()}`);
+const read = (browser: Browser, path: string, repository = "team/handbook") =>
+  browser.request(`/api/document?${new URLSearchParams({ repository, path }).toString()}`);
+const problemIn = async (response: Response) => (await response.json<ProblemAnswer>()).error;
+
+describe("the list of documents", () => {
+  it("has the markdown documents and the folders made with the app, and nothing else", async () => {
+    github.tree = tree(
+      { path: "docs", mode: "040000", type: "tree" },
+      file("README.md"),
+      file("docs/guide.md"),
+      file("docs/notes..md"),
+      file("docs/picture.png"),
+      file("src/main.ts"),
+      file("plans/.gitkeep"),
+      file(".gitkeep"),
+      file(".github/notes.md"),
+      file("docs/.hidden.md"),
+      file(".cache/inner/.gitkeep"),
+      file("linked.md", "120000"),
+      { path: "module.md", mode: "160000", type: "commit" },
+    );
+    const response = await listDocuments(await signedIn());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      repository: { owner: "team", name: "handbook", access: "write" },
+      documents: ["README.md", "docs/guide.md", "docs/notes..md"],
+      folders: ["plans"],
+      complete: true,
+    } satisfies TreeAnswer);
+  });
+
+  it("says when the person can only read the repository", async () => {
+    github.push = false;
+    const response = await listDocuments(await signedIn());
+    expect((await response.json<TreeAnswer>()).repository.access).toBe("read");
+  });
+
+  it("says when GitHub could not list everything", async () => {
+    github.tree = { json: { truncated: true, tree: [file("README.md")] } };
+    const response = await listDocuments(await signedIn());
+    expect(await response.json()).toMatchObject({ documents: ["README.md"], complete: false });
+  });
+
+  it("is empty for a repository with nothing in it yet", async () => {
+    github.tree = { json: { message: "Git Repository is empty." }, status: 409 };
+    const response = await listDocuments(await signedIn());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ documents: [], folders: [], complete: true });
+    expect(logged).toEqual([]);
+  });
+});
+
+describe("reading a document", () => {
+  it("passes on exactly what is stored, whatever its size", async () => {
+    const text = "# Café\r\n\r\n  <script>alert(1)</script>\n" + "word ".repeat(300_000);
+    github.files["docs/guide.md"] = { raw: text };
+    const response = await read(await signedIn(), "docs/guide.md");
+    expect(response.status).toBe(200);
+    // Never as HTML: opening the address directly must not run anything in it.
+    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(await response.text()).toBe(text);
+  });
+
+  it("finds names with spaces and special characters", async () => {
+    github.files["50%25%20off%3F/a%20%23b.md"] = { raw: "found" };
+    const response = await read(await signedIn(), "50% off?/a #b.md");
+    expect(await response.text()).toBe("found");
+  });
+
+  it("opens a name with two dots in it", async () => {
+    github.files["a..b/notes..md"] = { raw: "found" };
+    const response = await read(await signedIn(), "a..b/notes..md");
+    expect(await response.text()).toBe("found");
+  });
+
+  it.each([
+    "",
+    "..",
+    "../README.md",
+    "docs/..md",
+    "docs/../README.md",
+    "docs/picture.png",
+    "docs",
+    "/README.md",
+    "docs//guide.md",
+    "../other/README.md",
+    "docs/../../other/contents/README.md",
+    "docs/./guide.md",
+    ".github/notes.md",
+    "docs/.hidden.md",
+    "docs/.md",
+    "docs/guide.md/",
+    "docs/guide.md?ref=secret",
+  ])("refuses the path %j without asking GitHub", async (path) => {
+    const browser = await signedIn();
+    await browser.request("/api/repositories");
+    const before = calls.length;
+    const response = await read(browser, path);
+    expect(response.status).toBe(400);
+    expect(await problemIn(response)).toBe("path_not_allowed");
+    expect(calls.length).toBe(before);
+  });
+
+  it("says so when the document is gone but the repository is not", async () => {
+    const response = await read(await signedIn(), "old.md");
+    expect(response.status).toBe(404);
+    expect(await problemIn(response)).toBe("document_not_found");
+    expect(logged).toEqual([]);
+  });
+
+  it("does not show the contents of a folder whose name ends in .md", async () => {
+    github.files["notes.md"] = { json: [{ name: "secret.txt" }] };
+    const response = await read(await signedIn(), "notes.md");
+    expect(await problemIn(response)).toBe("document_not_found");
+  });
+});
+
+describe.each([
+  ["the list of documents", (browser: Browser) => listDocuments(browser)],
+  ["reading a document", (browser: Browser) => read(browser, "README.md")],
+])("%s", (_, ask) => {
+  beforeEach(() => {
+    github.tree = NOT_FOUND;
+  });
+
+  it("needs sign-in", async () => {
+    expect((await ask(new Browser())).status).toBe(401);
+    expect(calls).toEqual([]);
+  });
+
+  it("says when access to the repository is gone, and takes it off the list", async () => {
+    const browser = await signedIn();
+    await browser.request("/api/repositories");
+    github.repository = NOT_FOUND;
+    expect(await problemIn(await ask(browser))).toBe("repository_not_found");
+
+    const list = await browser.request("/api/repositories");
+    expect(await list.json()).toMatchObject({ repositories: [] });
+    // Now refused without asking GitHub.
+    const before = calls.length;
+    expect(await problemIn(await ask(browser))).toBe("repository_not_found");
+    expect(calls.length).toBe(before);
+  });
+
+  it("asks for a Refresh when the default branch has changed", async () => {
+    github.repository = { json: { default_branch: "trunk" } };
+    expect(await problemIn(await ask(await signedIn()))).toBe("repository_not_checked");
+  });
+
+  it("asks the person to wait when GitHub asks us to slow down", async () => {
+    const slow: Answer = { json: { message: "rate limit" }, status: 429 };
+    github.tree = slow;
+    github.files["README.md"] = slow;
+    const response = await ask(await signedIn());
+    expect(response.status).toBe(429);
+    expect(await problemIn(response)).toBe("github_rate_limited");
+  });
+
+  it("never writes the repository or path to the logs", async () => {
+    const broken: Answer = { html: "down", status: 502 };
+    github.tree = broken;
+    github.files["README.md"] = broken;
+    expect(await problemIn(await ask(await signedIn()))).toBe("github_unavailable");
+    expect(logged).toHaveLength(1);
+    expect(logged.join()).not.toMatch(/handbook|README/);
+  });
+});
+
+it("refuses a repository that is not in the person's list, without asking GitHub", async () => {
+  const browser = await signedIn();
+  await browser.request("/api/repositories");
+  const before = calls.length;
+  for (const response of [
+    await listDocuments(browser, "team/private"),
+    await read(browser, "README.md", "team/private"),
+  ]) {
+    expect(await problemIn(response)).toBe("repository_not_found");
+  }
+  expect(calls.length).toBe(before);
+});

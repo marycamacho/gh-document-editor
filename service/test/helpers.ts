@@ -13,11 +13,18 @@ const PERSON_URL = "https://api.github.com/user";
 export type Answer =
   | { json: unknown; status?: number; headers?: Record<string, string> }
   | { html: string; status: number }
+  /** A file in the raw format. */
+  | { raw: string }
   | { networkError: true };
 
 function toResponse(answer: Answer): Response {
   if ("networkError" in answer) throw new TypeError("Network connection lost");
   if ("html" in answer) return new Response(answer.html, { status: answer.status });
+  if ("raw" in answer) {
+    return new Response(answer.raw, {
+      headers: { "Content-Type": "application/vnd.github.raw+json; charset=utf-8" },
+    });
+  }
   return Response.json(answer.json, { status: answer.status ?? 200, headers: answer.headers });
 }
 

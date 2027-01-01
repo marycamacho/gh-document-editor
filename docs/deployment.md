@@ -22,6 +22,9 @@ Fill in the two secrets in `.dev.vars`, using a client secret from the GitHub Ap
 this file. Then run `npm run service:dev` and open <http://localhost:8787> in Chrome or
 Firefox. Safari does not keep secure cookies on `localhost`.
 
+`service:dev` builds the web app once. To rebuild it as you edit, also run
+`npm run web:build -- --watch` in a second terminal, and reload the page after a change.
+
 Before opening a pull request, run `npm run checks`. GitHub runs the same checks.
 
 ## First-time setup

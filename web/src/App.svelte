@@ -1,0 +1,109 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import type { SessionAnswer } from "../../shared/api";
+  import RepositoryList from "./components/RepositoryList.svelte";
+  import RepositoryScreen from "./components/RepositoryScreen.svelte";
+  import SignIn from "./components/SignIn.svelte";
+  import * as api from "./lib/api";
+  import { takeArrival, takeInstallation } from "./lib/arrival";
+  import { lastRepository, rememberRepository } from "./lib/last-repository";
+  import { parseRoute, REPOSITORY_LIST, routeTo } from "./lib/route";
+
+  const SIGN_IN = "Sign in to continue.";
+
+  type Screen = "loading" | "signed-out" | "unavailable" | "signed-in";
+
+  let screen = $state<Screen>("loading");
+  let message = $state("");
+  let person = $state<SessionAnswer | null>(null);
+  let route = $state(parseRoute(location.hash));
+  /** Shown above the repository list: why a repository could not be opened, or a request that was sent. */
+  let notice = $state("");
+  let installationId = $state<string | null>(null);
+
+  function goTo(address: string) {
+    history.replaceState(null, "", address);
+    route = parseRoute(location.hash);
+  }
+
+  async function start() {
+    screen = "loading";
+    const arrival = takeArrival();
+    try {
+      person = await api.getSession();
+    } catch (error) {
+      if (!(error instanceof api.Problem)) throw error;
+      const signedOut = error.code === "signed_out";
+      message = signedOut ? (arrival.signInProblem ?? SIGN_IN) : error.message;
+      screen = signedOut ? "signed-out" : "unavailable";
+      return;
+    }
+    installationId = takeInstallation();
+    if (arrival.requested) {
+      notice =
+        "GitHub sent your request to the organization's owners. The repository appears here after they add it.";
+    }
+    if (installationId || arrival.requested) goTo(REPOSITORY_LIST);
+    else if (!location.hash) {
+      const last = lastRepository();
+      if (last) goTo(routeTo(last));
+    }
+    screen = "signed-in";
+  }
+
+  function moved() {
+    route = parseRoute(location.hash);
+    if (route.repository) notice = "";
+  }
+
+  /** A sign-in that ended while the app was open. */
+  function signedOut(why: string) {
+    message = why;
+    screen = "signed-out";
+  }
+
+  /** A repository that cannot be opened any more. */
+  function closeRepository(why: string) {
+    rememberRepository(null);
+    notice = why;
+    goTo(REPOSITORY_LIST);
+  }
+
+  onMount(() => {
+    // Each screen decides where it scrolls to.
+    history.scrollRestoration = "manual";
+    void start();
+  });
+</script>
+
+<svelte:window onhashchange={moved} />
+
+{#if screen === "loading"}
+  <main class="narrow"><p role="status">Loading…</p></main>
+{:else if screen === "unavailable"}
+  <main class="narrow">
+    <h1>Wordwell</h1>
+    <p role="alert">{message}</p>
+    <button class="button" type="button" onclick={start}>Try again</button>
+  </main>
+{:else if screen === "signed-out"}
+  <SignIn {message} />
+{:else if route.repository}
+  {#key route.repository}
+    <RepositoryScreen
+      repository={route.repository}
+      path={route.path}
+      anchor={route.anchor}
+      onsignedout={signedOut}
+      onclosed={closeRepository}
+    />
+  {/key}
+{:else}
+  <RepositoryList
+    name={person?.name ?? ""}
+    {notice}
+    {installationId}
+    onreported={() => (installationId = null)}
+    onsignedout={signedOut}
+  />
+{/if}
