@@ -4,10 +4,10 @@
 
 ## Two apps are in this repo
 
-The hosted web app is being built from [docs/spec.md](docs/spec.md) to replace the desktop app. The
+The hosted web app is being built from [docs/spec.md](docs/spec.md) and comes first. The desktop app is kept. The
 rest of this file describes the desktop app until it is rewritten. For the web app, the spec wins
 wherever the two disagree. In particular, "Product rules" 2, 3 and 6 below are about the desktop
-app. The web app's equivalents are in spec sections 7 to 9.
+app. The web app's equivalents are in spec sections 5 to 8.
 
 ## How you write
 

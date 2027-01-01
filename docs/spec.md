@@ -1,317 +1,356 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026. Nothing in this spec is built yet. The code in this repo is the desktop app at version 0.1.3, and its spec is archived at [archive/spec-v0.1-desktop.md](archive/spec-v0.1-desktop.md).
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting and sign-in are built. The rest is not.
 
-Test releases of the web app use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use. "Version 1.0" in this spec means that release.
+Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
-The decisions behind this spec are listed together in section 12.
+The desktop app, version 0.1.3, is still in this repo. Its spec is [archived](archive/spec-v0.1-desktop.md). The build order is in section 11 and the decisions are in section 12.
 
 ## 1. What it is
 
-Wordwell is a web app for reading, writing and organizing markdown documents that are stored in GitHub repositories. It is for people who do not use git. They sign in with a GitHub account, pick a document library, and work with documents and folders. The app does the git work for them.
+Wordwell is a web app for reading, writing and organizing markdown documents that are stored in GitHub repositories. It is for people who do not use git and should not need to learn it. They sign in with a GitHub account, pick a document library, and work with documents and folders.
+
+Many teams keep their documents in GitHub repositories because some of the team works there, often with AI tools in a code editor. Wordwell gives the less technical people on the team access to the same documents. In order of importance, they need to:
+
+1. Find and read documents.
+2. Edit documents.
+3. Add a document when something is missing.
+
+These come first. Organizing documents and folders, and updating links (sections 4.7 to 4.9), are built after people are using the first three. Images come after version 1.0 (section 4.10).
 
 A **library** is one GitHub repository that the app can open.
 
-The app works on phones, tablets and computers from one web address, `wordwell.page`. It can be added to a phone home screen or installed on a computer from the browser.
+Wordwell works on phones, tablets and computers from one address, `wordwell.page`. It can be added to a phone home screen or installed on a computer from the browser.
 
-## 2. What changes from version 0.1
+It is open source and works with repositories that its developers did not set up. It does not assume how a repository is organized.
 
-| Area | Version 0.1 | Version 1.0 |
-|---|---|---|
-| Form | Desktop app (Tauri) | Web app with a small hosted service |
-| Devices | macOS, Windows, Linux | Any current browser, phone layout first |
-| Libraries | Two, fixed in the code | Any repository the GitHub App is installed on |
-| Who sees what | Everyone sees the same list | Each person sees the libraries their GitHub account can open |
-| Publishing | Pull request waits for a reviewer | Merged automatically where the repository allows it |
-| Document actions | Edit, create | Edit, create, rename, move, delete |
-| Folders | Existing folders only | Create, rename, delete |
-| Images | Not supported | Add images to a document |
-| Naming | Refers to a company in places | No company name anywhere |
-
-## 3. Goals and limits
+## 2. Goals and limits
 
 Goals:
 
-- A person with no git knowledge can do every action in section 5 from a phone.
-- Adding a library needs no code change and no new release.
-- Access follows GitHub permissions. The app adds no permission system of its own.
+- A person with no git knowledge can do everything in section 4 from a phone.
 - Typed text is never lost.
-- The app has no company name in its interface, messages or guide.
+- Nobody overwrites another person's work without seeing it first.
+- Adding a library needs no code change and no new release.
+- Access follows GitHub permissions. The app has no permission system of its own.
+- The app names no business or person in its interface, messages or guide.
 
 Not in version 1.0:
 
-- A review or approval screen. Where a repository requires approval, that happens in GitHub.
+- Reviews, approvals or pull requests.
+- Drafts. A document is either published or not. A group that wants drafts can keep them in a folder or put "draft" in the name.
 - Two people typing in the same document at the same time.
-- File types other than markdown documents and images.
-- Editing while offline. Text typed while offline is kept and can be saved when the connection returns.
-- Phone apps in the App Store or Play Store. A later fork can reuse the service.
+- Images (section 4.10), and any file type other than markdown (`.md`) documents.
+- Publishing while offline.
+- Installed phone apps and an updated desktop app. They come later (section 9).
 
-## 4. Libraries and access
+### Words used in the app
 
-### 4.1 How a library is added
+The app never shows git words such as branch, commit, merge, pull request, stash or conflict. It uses these:
 
-The owner of a repository installs the Wordwell GitHub App (`wordwell-page`) on it. The repository then appears as a library for every person who has access to it. Removing the GitHub App from the repository removes the library.
+| In the app | What happens in GitHub |
+|---|---|
+| Library | A repository |
+| Publish | Commits the document to the default branch |
+| Update my copy | Combines the latest published version with the person's changes |
 
-### 4.2 What each person sees
+## 3. Libraries
 
-After sign-in the app asks GitHub for the repositories that have the GitHub App installed and that this person can open. That list is the person's library list. It is fetched again on each sign-in and when the person taps Refresh.
+### 3.1 Adding a library
 
-| GitHub permission on the repository | What the person can do in the app |
+The owner of a repository installs the Wordwell GitHub App (`wordwell-page`) on it. The repository then appears as a library for every person who can open it on GitHub. Removing the GitHub App removes the library.
+
+Anyone with a GitHub account can sign in and add repositories they own.
+
+### 3.2 What each person sees
+
+The library list holds the repositories that have the GitHub App installed and that this person can open. It is fetched at each sign-in and when the person taps **Refresh**. The app opens the last library used on that device.
+
+| GitHub permission | What the person can do |
 |---|---|
 | Read | Open and read documents |
-| Write or higher | Everything in section 5 |
+| Write or higher | Everything in section 4 |
 | None | The library is not shown |
 
-The app remembers the last library a person used and opens it first.
+A person with no libraries sees what a library is and a link to add one.
 
-### 4.3 Who can use the hosted service
+### 3.3 Repositories that cannot be used
 
-During testing, the service keeps a list of allowed owners (GitHub accounts and organizations). A library is shown only if its owner is on the list. The list is a setting on the host, so changing it needs no code change. Adding a repository under an owner already on the list needs no change at all. The list stores each owner's GitHub account number as well as the name, so it keeps working if the owner is renamed.
+Publishing writes straight to the default branch. Some repositories have rules that prevent this, for example rules that require a pull request, an approval or a passing check. Wordwell does not work with them.
 
-At version 1.0.0 the list is switched off, and anyone can install the GitHub App on their own repository and use the service. Before that, usage limits, a privacy notice and a support contact must be in place.
+The app checks the rules before it opens a library. A repository that cannot be used stays in the list, marked as unavailable, with the reason. Rules that do not get in the way, such as preventing the default branch from being deleted, are fine.
 
-### 4.4 Settings per library
+### 3.4 What a library shows
 
-A library works with no settings. A repository can hold an optional file, `.wordwell.yml`, at its top level:
+A library is the whole repository. The app shows folders that contain markdown documents at any depth, and empty folders made with the app. It does not show other files, or files and folders whose names start with a dot.
 
-- `root`: show only this folder of the repository. Default is the whole repository.
-- `images_folder`: the folder name used for images. Default is `images`.
+## 4. What a person can do
 
-The default branch is read from GitHub. It is no longer a setting.
+### 4.1 Sign in
 
-## 5. What a person can do
+The person taps **Sign in with GitHub** and approves the app once. They return signed in, with their library list. Their name comes from their GitHub profile. They stay signed in for 30 days after their last use.
 
-### 5.1 Sign in
+### 4.2 Browse and read
 
-1. The person opens the web address and taps **Sign in with GitHub**.
-2. GitHub asks them to approve the app. This happens once.
-3. They return to the app, signed in, with their library list.
+- The library shows as a tree of folders and documents. A filter box narrows it by name.
+- Tapping a document shows it as a formatted page. Where the document has an image, the page shows the image's description and says that images are not shown yet.
+- Mermaid diagrams, which are written as text in the document, show as diagrams. If one cannot be drawn, the page shows its text and says so. In the editor they are edited as text, and Preview shows the diagram.
+- A link to another document in the library opens it in the app. Other links open in a new browser tab.
+- On a phone, the tree and the document are separate screens. On a wide screen they sit side by side.
 
-The name shown on their edits comes from their GitHub profile. The app does not ask for a name.
+### 4.3 Edit and publish a document
 
-A person stays signed in for 30 days after their last use, then signs in again.
+1. The person taps **Edit** and types. The app keeps a copy of the text in the browser every two seconds.
+2. **Publish** makes it the version everyone reads.
+3. **Discard** removes the changes after a confirmation.
 
-### 5.2 Browse and read
+Text that is not published is kept only on the person's own device. The app says so in the editor. If the person closes the app and comes back on that device, their text is still there, and the tree marks the document as having unpublished changes.
 
-- The library shows as a tree of folders and documents.
-- Tapping a document shows it as a formatted page.
-- A filter box narrows the tree by name.
-- On a phone the tree and the document are separate screens. On a wide screen they sit side by side.
+A browser can delete what a site has stored. Safari does this when a site has not been used for a while. The app asks the browser to keep the text, and adding the app to the home screen helps. The guide tells people to publish work they want to keep.
 
-### 5.3 Edit a document
+The editor has Write and Preview views, and find and replace.
 
-1. The person taps **Edit**. The app starts a draft from the latest published version.
-2. They type. The app keeps a copy in the browser every two seconds.
-3. **Save** stores the draft on GitHub. It is not published yet. A saved draft can be continued from another device.
-4. **Publish** makes the draft the published version (section 6).
-5. **Discard** throws the draft away after a confirmation.
+### 4.4 Seeing who is editing
 
-The editor has Write, Preview and, on wide screens, Split views. Find and replace is kept from version 0.1.
+When a person taps Edit, other people who open the library in Wordwell see "Being edited by" with the person's name and the time, in the tree and on the document.
 
-Unfinished drafts are listed on the library screen with Continue, Publish and Discard.
+When someone taps Edit on a document that another person is editing, the app says who and since when. They can go back or edit anyway. It is a warning and not a lock, because a person who forgets to finish would block everyone else.
 
-When a person taps Edit on a document that someone else has an unfinished draft for, the app says who and when, and lets them continue anyway.
+The notice goes away when the person publishes, discards, or leaves without changing anything. It also goes away after 7 days without typing. The person's text is not affected.
 
-### 5.4 Create a document
+### 4.5 When the document changed in the meantime
 
-The person taps **New document**, gives a title and picks a folder. The file name is made from the title and can be changed. The app blocks a name that already exists in that folder. From there it works like editing.
+The app checks for a newer published version when a person comes back to unpublished changes and when they publish. If there is one, the person sees:
 
-### 5.5 Rename, move and delete a document
+> **This document changed while you were away**
+> Ana updated it on March 3. Your changes are safe.
+> **Update my copy** · **Not now**
 
-- **Rename** changes the file name.
-- **Move** puts the document in another folder.
-- **Delete** removes the document after a confirmation that names it.
+**Not now** leaves the person's text as it was. Publish asks again.
 
-Each action is published as soon as it is confirmed. A deleted document stays in the repository history and the repository owner can restore it in GitHub.
+**Update my copy** puts the person's changes into the latest version. There are two results:
 
-Other documents may link to a document that is renamed, moved or deleted. Before the action, the app lists the documents that link to it and asks for confirmation. It does not change those documents.
+- **The changes are in different places.** "Your copy is up to date. Your changes don't affect anything Ana changed. Both are in your document now."
+- **Both changed the same place.** "You and Ana both changed 2 places. Choose what to keep in each one." Each place shows both versions, with **Keep mine**, **Keep Ana's** and **Keep both**.
 
-These actions are blocked on a document while the same person has an unfinished draft of it.
+Nothing is published until the person taps Publish. The person can stop at any point and still has the text they started with.
 
-### 5.6 Folders
+If the document was moved, renamed or deleted in the meantime, the app says so. The person can publish their text as a new document or keep it for later.
 
-- **New folder** creates a folder inside the current one. Git cannot store an empty folder, so the app adds a hidden placeholder file, `.gitkeep`, which is not shown in the tree.
-- **Rename folder** renames it and keeps everything inside.
-- **Delete folder** is allowed only when the folder holds no documents and no subfolders.
+### 4.6 Create a document
+
+The person taps **New document**, gives a title and picks a folder. The file name is made from the title and can be changed. A name that already exists in that folder is not accepted. From there it works like editing.
+
+### 4.7 Rename, move and delete a document
+
+Each action asks for confirmation, names the document, and is published as soon as it is confirmed. A deleted document stays in the repository's history, and the repository owner can restore it in GitHub.
+
+- **Rename** and **Move** also update links (section 4.9).
+- **Delete** first lists the documents that link to it. It does not change them.
+
+These actions are not available while the person has unpublished changes to the document on that device. If someone else is editing it, the app says who before the person confirms.
+
+### 4.8 Folders
+
+- **New folder** creates a folder inside the current one. Git cannot store an empty folder, so the app adds a hidden file, `.gitkeep`.
+- **Rename folder** renames it with everything inside. If it holds files the app does not show, the app says how many before the person confirms. Links are updated (section 4.9).
+- **Delete folder** works only when the folder is empty. If it holds files the app does not show, the app says so and does not delete it.
 
 Each action is published as soon as it is confirmed.
 
-### 5.7 Images
+### 4.9 Links and images when something moves
 
-While editing, a person can add an image by picking a file, taking or choosing a photo on a phone, pasting, or dragging it in.
+When a document or folder is renamed or moved, the app updates:
 
-- Accepted types: PNG, JPEG, GIF and WebP. SVG files are not accepted because they can carry scripts.
-- The browser resizes an image so its longest side is at most 2,000 pixels and saves it again before upload. This also removes location data that phones add to photos. GIF files are uploaded unchanged. The size limit after resizing is 5 MB.
-- The image is stored in the images folder beside the document, and the app inserts the markdown for it at the cursor.
-- The image is part of the draft. It is published with the document.
-- Images show in the preview, including in private repositories.
+- links and images inside the moved documents
+- links to them in other documents
 
-Removing an image from a document does not delete the image file. Cleaning up unused images is not in version 1.0.
+It changes only the link address, and only when the address points to a file that exists in the library. Links it cannot work out are left alone and listed for the person. The move and the link updates are published together as one change.
 
-## 6. Publishing
+Unpublished text on someone's device is not changed.
 
-Publishing is the only way changes reach the published version. Every publish follows the same steps:
+### 4.10 Images (after version 1.0)
 
-1. The app opens a pull request from the draft to the default branch.
-2. The app asks GitHub to merge it right away as one combined commit, and waits for the result. The person sees "Publishing" while it waits.
-3. The app deletes the draft branch.
-4. The person sees "Published".
+Images will show in documents, including in private libraries. They will load only through the service.
 
-The pull request stays in GitHub as the record of who changed what and when.
+While editing, a person can add an image by picking a file, taking or choosing a photo, pasting, or dragging it in.
 
-### 6.1 When the repository requires approval
+- PNG, JPEG, GIF and WebP are accepted. SVG is not, because it can carry scripts.
+- The browser resizes an image to at most 2,000 pixels on its longest side and saves it again. This also removes the location data that phones add to photos. GIF files are uploaded unchanged. The limit after resizing is 5 MB.
+- The app suggests a folder for the image: the one this document's images are already in, or else the one that holds most of the library's images. If the library has no images, it suggests the document's own folder. The person can choose another folder, and the app remembers the choice for that library on that device.
+- The app adds the image at the cursor. An image name that already exists in that folder gets a number added.
+- The image is kept on the device with the text and is published with the document.
 
-Some repositories have rules that require a review or a passing check before a merge. In those libraries GitHub refuses the merge in step 2, or places it in a queue. The app leaves the pull request open and tells the person "Sent for approval", with a link. No setting is needed. The repository's own rules decide.
+Taking an image out of a document does not delete the image file.
 
-### 6.2 When someone else changed the same document
-
-If the document changed after the draft was started, the app first asks GitHub to combine the two sets of changes. If GitHub can do that, publishing continues and the person sees nothing different.
-
-If GitHub cannot combine them, the person sees "Someone else changed this document while you were editing" with three choices:
-
-- **See their version** opens the current published version beside the draft so the person can copy parts across.
-- **Publish my version** publishes the draft over the other change. The other change stays in the history.
-- **Leave it for now** keeps the draft in the unfinished list.
-
-The draft is never discarded by this flow.
-
-## 7. How it is built
+## 5. How it is built
 
 ```
-Browser (phone or computer)                 Service                      GitHub
-  Web app: Svelte, CodeMirror   --HTTPS-->  Sign-in                --->  github.com
-  Drafts kept in browser storage            Typed routes           --->  api.github.com
-  Session cookie only, no token             Session store (tokens)
-                                            Serves the web app files
+Browser                               Service                      GitHub
+  Web app: Svelte, CodeMirror  ---->  Sign-in                ---->  github.com
+  Unpublished text                    Fixed set of routes    ---->  api.github.com
+  Session cookie, no token            Session store (tokens)
 ```
 
-### 7.1 Web app
+### 5.1 Web app
 
-- Svelte 5, TypeScript and CodeMirror 6, carried over from version 0.1.
-- `marked` and DOMPurify render the preview.
+- Svelte 5, TypeScript and CodeMirror 6, reusing code from version 0.1 where it fits.
+- `marked` and DOMPurify render documents. Mermaid draws diagrams in the browser, and loads only when a document has one. Its license (MIT) and the notices for the code it includes are shipped with the app.
 - A web app manifest and icons make it installable.
-- The Tauri shell and the Rust code are removed. Version 0.1.3 stays available as a tagged release.
 
-### 7.2 Service
+### 5.2 Service
 
-The service does three jobs: sign-in, passing requests to GitHub, and serving the web app.
+The service signs people in, passes requests to GitHub and serves the web app. It runs on Cloudflare Workers. It stores sessions, tokens, each session's library list, and who is editing which document. It stores no document text.
 
-Host: Cloudflare Workers, with Durable Objects as the session store. Workers KV is not used for sessions. It can take a minute or more to show a change everywhere, and each token renewal code works only once, so a delay could sign a person out. Each session has one Durable Object, which makes sure only one renewal runs at a time.
+Who is editing is kept in one Durable Object for each library.
 
-The service has a fixed set of routes, one per action in section 5. It has no general pass-through to GitHub. Routes cover: sign-in and sign-out, the library list, the tree, read a document, read an image, start a draft, save a draft, add an image, publish, discard, list drafts, rename or move, delete, and the three folder actions.
+Sessions are kept in Durable Objects, one for each session. GitHub accepts each token renewal code once, and a Durable Object makes sure only one renewal runs at a time.
 
-The service stores sessions and tokens. It stores no documents and no images.
+There is one route for each action in section 4 and no general pass-through to GitHub.
 
-### 7.3 GitHub App
+It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 outside requests for each request.
 
-- One GitHub App, named `wordwell-page`, used by production and local development. It is separate from the desktop app's.
-- It is registered as public. A private GitHub App can be installed only on the account that owns it.
-- Permissions: Contents read and write, Pull requests read and write, Metadata read.
-- Sign-in uses the web sign-in flow with the app's secret key held by the service. The device code flow from version 0.1 is not used.
-- **Request user authorization during installation** is left off. Sign-in always starts from the app, so that every sign-in is checked.
+### 5.3 GitHub App
 
-### 7.4 GitHub calls
+- One GitHub App, `wordwell-page`, is used by production and local development.
+- It is registered as public, because a private one can be installed only on the account that owns it.
+- Permissions: Contents read and write, Metadata read.
+- **Request user authorization during installation** is off, so that every sign-in starts from the app and is checked.
+
+### 5.4 GitHub calls
 
 | Action | GitHub call |
 |---|---|
 | Library list | `GET /user/installations`, then `GET /user/installations/{id}/repositories` |
+| Rules check | `GET /repos/{o}/{r}/rules/branches/{branch}` for rulesets, and `refUpdateRule` in GraphQL for older branch protection |
 | Tree | `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1` |
-| Read document or image | `GET /repos/{o}/{r}/contents/{path}`, asking for the raw format. The default format returns no content for files over 1 MB. |
-| Start draft | `POST /repos/{o}/{r}/git/refs` |
-| Save draft, add image | `PUT /repos/{o}/{r}/contents/{path}` on the draft branch |
-| Rename, move, delete, folder actions | `POST /git/trees`, `POST /git/commits`, `POST /git/refs` (one commit for the whole action) |
-| Publish | `POST /pulls`, `PUT /pulls/{n}/merge-async` with squash, `GET /pulls/{n}/merge-async/{uuid}` until it finishes, `DELETE /git/refs/heads/{branch}` |
-| Combine with newer changes | `POST /merges`, from the default branch into the draft branch. It answers right away and reports a conflict as 409. |
-| List drafts | `GET /branches` filtered by the draft prefix, `GET /pulls?head=` |
+| Read a document | `GET /repos/{o}/{r}/contents/{path}` in the raw format. The default format has no content for files over 1 MB |
+| Check for a newer version | `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
+| Get the version an edit started from | `GET /repos/{o}/{r}/git/blobs/{sha}` |
+| Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action |
 
-### 7.5 Names
+GitHub refuses the last step of a publish if the default branch has changed since the app looked. The app then starts again from the latest version. If the document itself changed, section 4.5 applies.
 
-| Thing | Format |
-|---|---|
-| Draft branch | `docs/<file-slug>-<YYYYMMDD-HHmm>` |
-| Branch for a rename, move, delete or folder action | `docs/<action>-<slug>-<YYYYMMDD-HHmm>` |
-| Pull request title | `Docs: <action> <path>` |
-| Published commit message | Same as the pull request title |
+The browser remembers which version an edit started from. **Update my copy** compares that version, the person's text and the latest version.
 
-Commits made through the service are recorded under the signed-in person's GitHub account, so the name is no longer written into the message.
+Each commit message is `Docs: <action> <path>`. Commits are recorded under the signed-in person's GitHub account.
 
-## 8. Security requirements
+## 6. Security requirements
 
 Sign-in and sessions:
 
 - The GitHub token never reaches the browser. The browser holds a session cookie with a random identifier and nothing else.
 - The cookie is HttpOnly, Secure, SameSite=Lax and uses the `__Host-` prefix.
-- Sign-in uses the `state` value and PKCE (a check that the browser finishing sign-in is the one that started it).
-- Tokens in the session store are encrypted with a key held in the host's secret storage.
-- Sign-out deletes the session on the service.
-- Expiring tokens are turned on for the GitHub App, and each sign-in also asks for one (the `offline_access` scope). GitHub issues tokens that last 8 hours, and the service renews them without the person noticing. If a renewal fails, the person signs in again and their text is kept. Version 0.1 used tokens that never expire.
+- Sign-in uses the `state` value and PKCE, which check that the browser finishing sign-in is the one that started it.
+- Stored tokens are encrypted with a key held in the host's secret storage.
+- GitHub tokens last 8 hours and the service renews them. If a renewal fails, the person signs in again and their text is kept.
+- Signing out deletes the session on the service. It also removes unpublished text kept in that browser, after a warning if there is any.
 
 Requests:
 
-- Every route that changes something checks the request origin and requires a custom header, which blocks requests forged from other sites.
-- Every route checks that the library is in the signed-in person's library list before calling GitHub.
-- Paths are validated on the service. A path must stay inside the library root, must not contain `..`, must not be under `.github/`, and must end in `.md` or an accepted image type. `.gitkeep` is allowed for folder actions only.
-- Uploaded images are checked by their content, not only by their file name.
-- Basic rate limiting per session.
+- Every route that changes something checks the request origin and requires a custom header, which blocks requests forged by other sites.
+- Every route except sign-in checks that the library is in the person's list before it calls GitHub.
+- Every change is refused by the service if the library is read-only for the person or cannot be used (section 3.3).
+- The service checks every path. A path must not contain `..`, and no part may start with a dot. It must end in `.md`. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
+- The app writes only to the default branch and never forces a change.
+- Who is editing is shown only to people who can open that library.
+- Requests are rate limited.
 
 Browser:
 
-- A strict content security policy. Scripts load only from the app's own address. Version 0.1 had none.
-- The preview is sanitized. Images in the preview load only through the service's image route.
-- Links in documents open in a new tab without access to the app's window.
-- Signing out removes drafts kept in that browser, after a warning if any are unsaved.
+- A strict content security policy. Scripts load only from the app's own address.
+- Rendered documents and diagrams are sanitized. Opening a document never contacts another site.
+- Links that open a new tab have no access to the app's window.
 
 Operations:
 
-- Secrets live only in the host's secret storage. None are in the repository.
-- Logs never contain tokens, document text or image data. The host's automatic request logs are turned off, because they record full addresses and the sign-in return address carries a one-time code.
-- Dependencies are locked and checked for known vulnerabilities in CI (the automated checks that run on each change).
+- Secrets are kept only in the host's secret storage.
+- Logs never contain tokens, document text or full addresses.
+- Dependencies are locked and checked for known vulnerabilities on each change.
 
-## 9. Quality requirements
+## 7. Quality requirements
 
-- **Typed text is never lost.** A failed save, a failed publish, an expired session, a lost connection and a browser crash all leave the text recoverable.
-- **Errors use plain language** and give a next step. A raw GitHub error on screen is a defect.
+- **Typed text is never lost.** It can be recovered after a failed publish, an expired session, a lost connection or a browser crash.
+- **Plain language.** Every message says what happened and what to do next. A raw GitHub error or a git word on screen is a defect.
+- **Text is not reformatted.** Apart from the link updates in section 4.9, the app stores exactly what the person typed.
 - **Phone first.** Every screen works at 360 pixels wide, with touch targets of at least 44 pixels.
-- **Browsers:** current Safari on iOS, Chrome on Android, and Chrome, Safari, Firefox and Edge on computers.
-- **Accessibility:** every action works by keyboard, controls have labels, and text contrast meets WCAG AA (a published accessibility standard).
-- **Tests come with each change.** Unit tests cover naming, path validation, error mapping and publish outcomes. Service routes are tested with GitHub calls mocked. One end-to-end test runs the main flows against a test library.
-- **CI on every pull request:** type check, tests, lint and dependency check.
-- **Two environments:** production, deployed from `main`, and local development. Each has its own secrets and stored sign-ins. A hosted test version can be added when more people use the app.
-- **Destructive actions confirm first** and name the thing being removed.
-- **Large libraries:** the tree for a repository with 2,000 documents loads and filters without a visible delay.
+- **Browsers.** Current Safari on iOS, Chrome on Android, and Chrome, Safari, Firefox and Edge on computers.
+- **Accessibility.** Every action works by keyboard, controls have labels, and contrast meets WCAG AA.
+- **Large libraries.** A library with 2,000 documents loads and filters without a visible delay.
+- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. One end-to-end test runs the main actions against a test library.
 
-## 10. Errors
+## 8. Problems and messages
 
 | Situation | What the person sees |
 |---|---|
-| Session expired | Sign-in screen. The draft is kept in the browser and restored after sign-in. |
-| Access to the library removed | "You no longer have access to this library." The library leaves the list. |
-| Read-only access | Documents open. Edit and organize actions are not shown. |
-| Offline | Save and Publish are disabled with a short note. Typing continues. |
-| Save fails | Message with Retry. The text stays in the editor. |
-| Publish needs approval | "Sent for approval" with a link (section 6.1). |
-| Publish conflict | The choices in section 6.2. |
-| Document was renamed, moved or deleted while a draft was open | Treated as a publish conflict, with the option to publish under the original name. |
-| Image too large or wrong type | Message naming the limit or the accepted types. The document is unchanged. |
-| GitHub rate limit | "GitHub is asking us to slow down. Try again in a minute." |
+| Session expired | The sign-in screen. Their text is restored after sign-in |
+| Access to a library removed | "You no longer have access to this library." It leaves the list |
+| Library cannot be used | "This library has rules that stop Wordwell from publishing to it", with the rule |
+| Read-only access | Documents open. Editing and organizing are not offered |
+| Offline | Publish is off, with a short note. Typing continues |
+| Publish fails | A message with **Try again**. The text stays in the editor |
+| GitHub refuses a publish because of a new rule | The library's rule message. The text stays in the editor |
+| Document changed in the meantime | Section 4.5 |
+| Library too large to list completely | "This library is too large to show in full" |
+| Too many requests | "GitHub is asking us to slow down. Try again in a minute." |
 
-## 11. Moving from version 0.1
+## 9. Installed apps
 
-- People using the desktop app sign in to the web app once. Unfinished drafts saved to GitHub appear in the unfinished list, because the draft branch naming is unchanged.
-- The web app uses a new GitHub App. The owner of each current repository installs it to make that repository a library.
-- [README.md](../README.md), [AGENTS.md](../AGENTS.md) and [user-guide.md](user-guide.md) describe version 0.1. They are rewritten as part of the build.
+The web app comes first. Installed apps are planned after it, and should share its screens and behavior.
+
+- The desktop app, version 0.1.3, stays in this repo and can still be downloaded. It gets no new features until the web app is in use. It works differently: for example, it publishes with pull requests.
+- The desktop app has its own GitHub App. A repository needs the new GitHub App, `wordwell-page`, to be a library in the web app.
+- The screens are built so that an installed app can reuse them.
+
+## 10. Before version 1.0.0
+
+- Usage limits suited to public use, a privacy notice and a support contact are in place.
+- Full testing is complete and the release is approved.
+
+## 11. Build order
+
+Done:
+
+- [#1](https://github.com/marycamacho/gh-document-editor/issues/1) Service base: hosting, sign-in and automated checks
+
+First, so that people can start using it:
+
+1. [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Library list
+2. [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
+3. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
+4. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
+5. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Installable app and user guide
+6. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+
+Then, to complete version 1.0.0:
+
+7. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
+8. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
+9. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+
+After version 1.0.0:
+
+- [#7](https://github.com/marycamacho/gh-document-editor/issues/7) Images in documents
+
+Any time after #9:
+
+- [#16](https://github.com/marycamacho/gh-document-editor/issues/16) Bring the desktop app up to date
 
 ## 12. Decisions
 
-All confirmed on December 28, 2026.
-
-1. **Version number.** Test releases use numbers below 1.0.0. Version 1.0.0 is kept for the fully tested, approved release.
-2. **Host and web address.** Cloudflare Workers (section 7.2), at `wordwell.page`.
-3. **Who can use the service** (section 4.3). Allowed owners during testing. Open to anyone at version 1.0.0.
-4. **Expiring tokens** (section 8). Yes.
-5. **How long a person stays signed in** (section 5.1). 30 days after last use.
-6. **Name** (section 7.3). The app is called Wordwell. The GitHub App is named `wordwell-page`.
-7. **Links to a renamed, moved or deleted document** (section 5.5). Warn and list them. Change nothing.
-8. **Notice that someone else has a draft of the same document** (section 5.3). Yes.
-9. **Image resizing and the 5 MB limit** (section 5.7). As written.
-10. **The desktop app.** Stop releasing it once the web app is in use.
+1. **Version number.** Test releases use numbers below 1.0.0.
+2. **Host and address.** Cloudflare Workers, at `wordwell.page`.
+3. **Who can use the service.** Anyone with a GitHub account. *Changed December 31: there is no list of allowed owners during testing.*
+4. **Expiring tokens.** Yes.
+5. **How long a person stays signed in.** 30 days after last use.
+6. **Name.** Wordwell. The GitHub App is `wordwell-page`.
+7. **Links when a document moves.** Updated by the app. Delete only warns. *Changed December 31.*
+8. **Notice that someone is editing a document.** Yes, as soon as they tap Edit. It is a warning and not a lock.
+9. **Images.** After version 1.0. *Changed January 1, 2027.* When they are added: resized to 2,000 pixels, with a 5 MB limit, in a folder the person can choose.
+10. **Installed apps.** The desktop app is kept and brought up to date after the web app is in use. *Changed January 1, 2027.*
+11. **Publishing.** Straight to the default branch, without pull requests. *Added December 31.*
+12. **Repositories with rules that prevent publishing.** Not supported. *Added December 31.*
+13. **Library settings file.** None. *Added December 31.*
+14. **Drafts.** None. Text that is not published stays on the person's device. *Added December 31.*
+15. **A document that changed in the meantime.** The person updates their copy and chooses only where both changed the same place. *Added December 31.*
+16. **Diagrams.** Mermaid diagrams show in documents from the first release. *Added January 1, 2027.*

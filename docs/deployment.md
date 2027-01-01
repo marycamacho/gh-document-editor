@@ -39,7 +39,7 @@ One GitHub App, `wordwell-page`, is used by production and local development. Re
 | Request user authorization (OAuth) during installation | Off |
 | Enable Device Flow | Off |
 | Webhook → Active | Off |
-| Repository permissions | Contents: read and write. Pull requests: read and write. Metadata: read-only |
+| Repository permissions | Contents: read and write. Metadata: read-only |
 | Where can this GitHub App be installed? | Any account |
 
 The Client ID is in `wrangler.jsonc`. It is not a secret. The desktop app has its own GitHub App,
@@ -78,6 +78,10 @@ In the Cloudflare dashboard, open **Workers & Pages → wordwell → Settings �
 
 Use a separate token for this Worker, so that changing another project's token cannot break its deploys.
 Cloudflare creates and stores it.
+
+If the page says the project is disconnected from your Git account, select **Manage** and give the
+Cloudflare app access to this repository on GitHub. Merges do not deploy until that message is gone.
+The first build starts with the next merge into `main`.
 
 ### 4. Protect the branches
 
