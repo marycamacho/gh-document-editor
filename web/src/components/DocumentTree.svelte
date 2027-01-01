@@ -10,6 +10,7 @@
     openFolders,
     filtering,
     unpublished,
+    beingEdited,
   }: {
     nodes: TreeNode[];
     repository: string;
@@ -20,6 +21,8 @@
     filtering: boolean;
     /** Documents with unpublished changes on this device. */
     unpublished: ReadonlySet<string>;
+    /** Who else is editing a document, in words, by path. */
+    beingEdited: ReadonlyMap<string, string>;
   } = $props();
 
   function toggle(folder: string) {
@@ -37,7 +40,10 @@
             href={routeTo(repository, node.path)}
             aria-current={node.path === path ? "page" : undefined}
             ><span>{node.name}</span>
-            {#if unpublished.has(node.path)}<span class="badge">Not saved</span>{/if}</a
+            {#if unpublished.has(node.path)}<span class="badge">Not saved</span>{/if}
+            {#if beingEdited.has(node.path)}<span class="being-edited"
+                >{beingEdited.get(node.path)}</span
+              >{/if}</a
           >
         {:else if filtering}
           <span class="row folder open">{node.name}</span>
@@ -91,6 +97,13 @@
     /* The browser skips drawing rows that are out of sight, so a long list stays quick. */
     content-visibility: auto;
     contain-intrinsic-height: auto 44px;
+  }
+
+  .being-edited {
+    width: 100%;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    font-weight: 400;
   }
 
   a.row:hover,

@@ -59,6 +59,37 @@ export interface CanPublishAnswer {
   canPublish: boolean;
 }
 
+/** Someone other than the person asking, who is editing a document. */
+export interface EditorView {
+  path: string;
+  name: string;
+  /** When they started, in milliseconds since 1970. */
+  since: number;
+}
+
+/** GET /api/editing */
+export interface EditingAnswer {
+  editors: EditorView[];
+}
+
+/** POST /api/editing */
+export interface StartEditingAnswer {
+  /** Who else is editing this document. Without `anyway`, no notice was added if there is anyone. */
+  others: EditorView[];
+  /** The person already had a notice, for example from another device. */
+  alreadyEditing: boolean;
+}
+
+/** GET /api/document/change */
+export interface ChangeAnswer {
+  /** Who made the last change, if GitHub knows. */
+  name: string | null;
+  /** It was the person asking. */
+  you: boolean;
+  /** When, as GitHub writes it. */
+  at: string | null;
+}
+
 /** PUT /api/document */
 export interface PublishAnswer {
   /** Git's identifier for the document's new content. */

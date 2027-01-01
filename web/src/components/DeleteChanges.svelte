@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Draft, Drafts } from "../lib/drafts";
+  import { endNotice } from "../lib/notice";
   import ConfirmDialog from "./ConfirmDialog.svelte";
 
   let {
@@ -14,6 +15,7 @@
     // Removing it also takes it away from this component.
     const { repository, path, base } = draft;
     drafts.remove(repository, path);
+    if (base !== null) void endNotice(repository, path);
     ondeleted(base === null);
   }
 </script>

@@ -13,6 +13,7 @@
     anchor,
     content,
     draft,
+    beingEdited,
     drafts,
     canEdit,
     opening,
@@ -28,6 +29,8 @@
     content: Uint8Array | null;
     /** This person's unpublished text for it, if there is any on this device. */
     draft: Draft | null;
+    /** Who else is editing it, in words, or "". */
+    beingEdited: string;
     drafts: Drafts;
     canEdit: boolean;
     /** The editor is being opened. */
@@ -108,6 +111,7 @@
 
 <article aria-labelledby="document-path">
   <p id="document-path" tabindex="-1" bind:this={heading}>{path}</p>
+  {#if beingEdited}<p class="notice" role="status">{beingEdited}</p>{/if}
   {#if draft}
     <div class="notice">
       <p>You have changes to this document that are not saved yet. They are only on this device.</p>

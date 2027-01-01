@@ -15,6 +15,8 @@ export type Answer =
   | { html: string; status: number }
   /** A file in the raw format. */
   | { raw: string }
+  /** An earlier version of a file. GitHub names a different format for it. */
+  | { text: string }
   /** Status 204, with nothing in it. */
   | { empty: true }
   | { networkError: true };
@@ -26,6 +28,9 @@ function toResponse(answer: Answer): Response {
     return new Response(answer.raw, {
       headers: { "Content-Type": "application/vnd.github.raw+json; charset=utf-8" },
     });
+  }
+  if ("text" in answer) {
+    return new Response(answer.text, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
   }
   if ("empty" in answer) return new Response(null, { status: 204 });
   return Response.json(answer.json, { status: answer.status ?? 200, headers: answer.headers });
@@ -138,5 +143,9 @@ export class Browser {
   /** A change sent the way the web app sends it. */
   post(path: string, headers: HeadersInit = APP_HEADERS): Promise<Response> {
     return this.request(path, { method: "POST", headers });
+  }
+
+  delete(path: string, headers: HeadersInit = APP_HEADERS): Promise<Response> {
+    return this.request(path, { method: "DELETE", headers });
   }
 }

@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, and editing and publishing are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, and catching up with a changed document are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -134,13 +134,15 @@ The person taps **Sign in with GitHub** and approves the app once. They return s
 
 Text that is not published is kept only on the person's own device. The app says so in the editor. It is in the browser's local storage, so it is there only in that browser. It is deleted when the person saves, chooses **Don't save** or **Delete changes**, or signs out.
 
-If saving just failed, or the person is offline, the question on closing offers **Keep for later** in place of **Save**. It closes the document and keeps the text in local storage.
+If saving just failed, the document has changed (section 4.5), or the person is offline, the question on closing offers **Keep for later** in place of **Save**. It closes the document and keeps the text in local storage.
 
 If the person closes the app and comes back on that device, their text is still there, and the tree marks the document **Not saved**. Opening that document shows the version everyone reads, with **Continue editing**. When the person opens Wordwell, a message at the top lists every document with changes that are not saved and when each was last changed, with **Continue editing** and **Delete changes**. It stays until they save or delete the changes, and is hidden while they edit. For a repository they can no longer open, the repository list offers **Copy text** in place of **Continue editing**.
 
 A person can go to another document while a publish is under way. It finishes in the background. If they have opened the same document again by then, what they typed since stays, and continues from the version that was just published.
 
 Text is kept separately for each person who signs in on a device, and is not shown to the others.
+
+A document can be open for editing in one tab of a browser at a time, because tabs share the text in local storage. In a second tab, **Edit** says that the document is already being edited in another tab. It can be edited there once the first tab closes the document.
 
 A browser can delete what a site has stored. Safari does this when a site has not been used for a while. The app asks the browser to keep the text, and adding the app to the home screen helps. The guide tells people to save work they want to keep.
 
@@ -181,13 +183,17 @@ For lost write access it says "This person no longer has permission to change th
 
 When a person taps Edit, other people who open the repository in Wordwell see "Being edited by" with the person's name and the time, in the tree and on the document.
 
-When someone taps Edit on a document that another person is editing, the app says who and since when. They can go back or edit anyway. It is a warning and not a lock, because a person who forgets to finish would block everyone else.
+When someone taps Edit on a document that another person is editing, the app says who and since when. They can go back or edit anyway. The second person's own notice starts when they choose to edit anyway. It is a warning and not a lock, because a person who forgets to finish would block everyone else.
 
-The notice goes away when the person publishes, discards, or leaves without changing anything. It also goes away after 7 days without typing. The person's text is not affected.
+The notice goes away when the person publishes, discards, or leaves without changing anything, and when updating their copy leaves nothing to save. It also goes away after 7 days without typing. The person's text is not affected. If the person types again after saving, the notice comes back.
+
+A person has one notice for each document, also when they edit it on two devices. They do not see their own. A new document has no notice until it is saved, because nobody else can see it.
+
+The app looks for notices when a repository or document is opened, when the person comes back to the app, and every two minutes while it is on the screen. If notices cannot be stored or read, editing still works.
 
 ### 4.5 When the document changed in the meantime
 
-The app checks for a newer published version when a person comes back to unpublished changes and when they publish. If there is one, the person sees:
+The app checks for a newer published version when a person comes back to unpublished changes and when they publish. Coming back means opening the changes again, or returning to the tab after 5 minutes or more. If there is one, the person sees:
 
 > **This document changed while you were away**
 > Ana updated it on March 3. Your changes are safe.
@@ -198,9 +204,13 @@ The app checks for a newer published version when a person comes back to unpubli
 **Update my copy** puts the person's changes into the latest version. There are two results:
 
 - **The changes are in different places.** "Your copy is up to date. Your changes don't affect anything Ana changed. Both are in your document now."
-- **Both changed the same place.** "You and Ana both changed 2 places. Choose what to keep in each one." Each place shows both versions, with **Keep mine**, **Keep Ana's** and **Keep both**.
+- **Both changed the same place.** "You and Ana both changed 2 places. Choose what to keep in each one." Each place shows both versions, with **Keep mine**, **Keep Ana's** and **Keep both**. The places are shown one at a time. **Keep both** puts the person's own version first.
 
-Nothing is published until the person taps Save. The person can stop at any point and still has the text they started with.
+The app compares whole lines. Changes to the same line, or to lines next to each other, count as the same place. If GitHub no longer has the version the person started from, the app cannot tell what each person changed, and the person chooses between the two texts.
+
+If the newer version is the person's own, from another device, the app says "You saved another version of it" and offers **Keep the saved version**. It offers the same when GitHub does not know who made the change.
+
+Nothing is published until the person taps Save. The person can stop at any point and still has the text they started with. After an update, undo does not go back past it, so it cannot take out the other person's changes.
 
 If the document was moved, renamed or deleted in the meantime, the app says so. The person can save their text as a new document or keep it for later.
 
@@ -263,7 +273,7 @@ Browser                               Service                      GitHub
 
 ### 5.1 Web app
 
-- Svelte 5, TypeScript and CodeMirror 6, reusing code from version 0.1 where it fits. The editor loads when a person first edits. It is in a shadow root, where the content security policy allows its styles.
+- Svelte 5, TypeScript and CodeMirror 6, reusing code from version 0.1 where it fits. `node-diff3` compares versions of a document, in the browser. The editor loads when a person first edits. It is in a shadow root, where the content security policy allows its styles.
 - `marked` and DOMPurify render documents. Mermaid draws diagrams in the browser, and loads only when a document has one. Its license (MIT) and the notices for the code it includes are shipped with the app.
 - A web app manifest and icons make it installable.
 
@@ -271,7 +281,7 @@ Browser                               Service                      GitHub
 
 The service signs people in, passes requests to GitHub and serves the web app. It runs on Cloudflare Workers. It stores sessions, tokens, each session's repository list, and who is editing which document. It stores no document text.
 
-Who is editing is kept in one Durable Object for each repository.
+Who is editing is kept in one Durable Object for each repository, named by GitHub's number for it, so a new repository with the same name does not get the old notices. It holds each person's GitHub number and name, the document's path, and when they started and last typed. Each notice is deleted when it ends.
 
 Sessions are kept in Durable Objects, one for each session. GitHub accepts each token renewal code once, and a Durable Object makes sure only one renewal runs at a time.
 
@@ -299,7 +309,8 @@ It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 out
 | Tree | `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1` |
 | Read a document | `GET /repos/{o}/{r}/contents/{path}` in the raw format. The default format has no content for files over 1 MB |
 | Tell a missing document from lost access | `GET /repos/{o}/{r}`, when GitHub answers 404 for the tree or a document. If the default branch has changed, the person is asked to tap Refresh |
-| Check for a newer version | `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
+| Check for a newer version | Read the document and compare its identifier. If it is different, `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
+| Show who is editing, or start editing | `GET /repos/{o}/{r}`, to check that the person can still open the repository |
 | Get the version an edit started from | `GET /repos/{o}/{r}/git/blobs/{sha}` |
 | Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action |
 | Publish the first document in an empty repository | `PUT /repos/{o}/{r}/contents/{path}`. The other calls need a branch that exists |
@@ -333,7 +344,7 @@ Requests:
 - Every change is refused by the service if the repository is read-only for the person or cannot be used (section 3.3).
 - The service checks every path. No part of a path may be empty or start with a dot. This also refuses `..`, which means "the folder above". Two dots inside a name, as in `notes..md`, are allowed. It must end in one of the markdown endings in section 2. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
 - The app writes only to the default branch, and to temporary branches named `wordwell/<random>` for pull requests, which it deletes once merged or refused. It never forces a change.
-- Who is editing is shown only to people who can open that repository.
+- Who is editing is shown only to people who can open that repository. The service checks this with GitHub each time.
 - Requests are rate limited.
 
 Browser:
@@ -377,7 +388,10 @@ Operations:
 | Offline | Save is off, with a short note. Typing continues |
 | Saving fails for a reason that passes | A message with **Try again**. The text stays in the editor |
 | Saving refused: new rules, lost write access or archived repository | "Your changes could not be saved", with a message to copy and send to an owner or admin of the repository (section 4.3). The text stays in the editor and on the device |
-| Document changed in the meantime | Section 4.5. Until that is built: "This document changed while you were editing, so your changes were not saved. They are still here, on this device.", with **Copy my text** |
+| Document changed in the meantime | Section 4.5. If the newer version cannot be fetched, or is not saved as UTF-8: "This document changed while you were editing, so your changes were not saved. They are still here, on this device.", with **Copy my text** |
+| Document moved, renamed or deleted in the meantime | "This document is no longer here", with **Save as a new document**, **Keep for later** and **Copy my text** |
+| Someone else is editing the document | On tapping Edit: who and since when, with **Go back** and **Edit anyway** |
+| Document open for editing in another tab | On tapping Edit: "You are already editing this document in another tab of this browser. Continue there, or close it there and try again." |
 | Name of a new document taken by someone else | "A document with this name is already in this folder. Choose another name.", with a way to change it and keep the text |
 | Document not saved as UTF-8 | On tapping Edit: "Wordwell can show this document but not edit it, because its text is not saved as UTF-8." |
 | The browser will not keep a copy of the text | "This browser could not keep a copy of your text. Save it, or copy it somewhere safe, before you leave this page." The question on closing says the text is lost if they don't save, and there is no **Keep for later** |
@@ -407,15 +421,15 @@ Done:
 - [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Repository list and adding a repository
 - [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
 - [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
+- [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
 
 To complete version 1.0.0, in this order:
 
-1. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
-2. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
-3. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
-4. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
-5. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
-6. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+1. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
+2. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
+3. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
+4. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+5. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
 

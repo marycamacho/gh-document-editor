@@ -2,12 +2,15 @@
 import type {
   AddedAnswer,
   CanPublishAnswer,
+  ChangeAnswer,
+  EditingAnswer,
   ProblemAnswer,
   ProblemCode,
   PublishAnswer,
   Refusal,
   RepositoriesAnswer,
   SessionAnswer,
+  StartEditingAnswer,
   TreeAnswer,
 } from "../../../shared/api";
 
@@ -94,12 +97,38 @@ export const getAdded = (installationId: string) =>
 
 export const getTree = (repository: string) => ask<TreeAnswer>(`/api/tree?${query({ repository })}`);
 
+const getContent = async (address: string) =>
+  receive(await send(address), async (response) => new Uint8Array(await response.arrayBuffer()));
+
 /** The document's content, byte for byte. */
-export const getDocument = async (repository: string, path: string) =>
-  receive(
-    await send(`/api/document?${query({ repository, path })}`),
-    async (response) => new Uint8Array(await response.arrayBuffer()),
+export const getDocument = (repository: string, path: string) =>
+  getContent(`/api/document?${query({ repository, path })}`);
+
+/** The same for an earlier version, by git's identifier for it. */
+export const getVersion = (repository: string, version: string) =>
+  getContent(`/api/document/version?${query({ repository, version })}`);
+
+export const getLastChange = (repository: string, path: string) =>
+  ask<ChangeAnswer>(`/api/document/change?${query({ repository, path })}`);
+
+export const getEditing = async (repository: string) =>
+  (await ask<EditingAnswer>(`/api/editing?${query({ repository })}`)).editors;
+
+/** `anyway`: also when someone else is editing it. */
+export const startEditing = (repository: string, path: string, anyway: boolean) =>
+  ask<StartEditingAnswer>(
+    `/api/editing?${query({ repository, path, ...(anyway ? { anyway: "1" } : {}) })}`,
+    CHANGE,
   );
+
+/** Also arrives when the page is closing. */
+export async function stopEditing(repository: string, path: string): Promise<void> {
+  await send(`/api/editing?${query({ repository, path })}`, {
+    method: "DELETE",
+    headers: APP_HEADER,
+    keepalive: true,
+  });
+}
 
 export const canPublish = async (repository: string) =>
   (await ask<CanPublishAnswer>(`/api/can-publish?${query({ repository })}`)).canPublish;

@@ -7,6 +7,7 @@
     folders,
     taken,
     renaming,
+    moved,
     oncreate,
     oncancel,
   }: {
@@ -16,6 +17,8 @@
     taken: string[];
     /** The path of a document that was not published yet and needs another name, or null. */
     renaming: string | null;
+    /** `renaming` was published before, and is no longer there. */
+    moved: boolean;
     oncreate: (path: string, title: string) => void;
     oncancel: () => void;
   } = $props();
@@ -45,7 +48,13 @@
 </script>
 
 <form onsubmit={submit} novalidate>
-  <h2>{renaming === null ? "New document" : "Choose another name"}</h2>
+  <h2>
+    {renaming === null
+      ? "New document"
+      : moved
+        ? "Save as a new document"
+        : "Choose another name"}
+  </h2>
   {#if renaming === null}
     <label>Title <input type="text" bind:value={title} bind:this={first} autocomplete="off" /></label>
   {/if}
