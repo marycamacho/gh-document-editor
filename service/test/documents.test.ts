@@ -102,6 +102,13 @@ describe("the list of documents", () => {
     } satisfies TreeAnswer);
   });
 
+  it("has every ending GitHub treats as markdown, in any letter case", async () => {
+    const documents = ["Guide.MD", "notes.markdown", "a/b.mkdn", "c.mdown", "d.mkd", "e.mdwn"];
+    github.tree = tree(...documents.map((path) => file(path)), file("notes.txt"), file("notes.md.txt"));
+    const response = await listDocuments(await signedIn());
+    expect((await response.json<TreeAnswer>()).documents).toEqual(documents);
+  });
+
   it("says when the person can only read the repository", async () => {
     github.push = false;
     const response = await listDocuments(await signedIn());
@@ -141,6 +148,12 @@ describe("reading a document", () => {
     expect(await response.text()).toBe("found");
   });
 
+  it("opens a name with another markdown ending", async () => {
+    github.files["Guide.MD"] = { raw: "found" };
+    const response = await read(await signedIn(), "Guide.MD");
+    expect(await response.text()).toBe("found");
+  });
+
   it("opens a name with two dots in it", async () => {
     github.files["a..b/notes..md"] = { raw: "found" };
     const response = await read(await signedIn(), "a..b/notes..md");
@@ -153,6 +166,9 @@ describe("reading a document", () => {
     "../README.md",
     "docs/..md",
     "docs/../README.md",
+    "a/../b.markdown",
+    ".hidden.markdown",
+    "notes.md.txt",
     "docs/picture.png",
     "docs",
     "/README.md",

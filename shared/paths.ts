@@ -15,8 +15,11 @@ function isPlainPath(path: string): boolean {
   return path.split("/").every((part) => part && !part.startsWith("."));
 }
 
+/** Every ending GitHub treats as markdown, in any letter case. */
+const MARKDOWN_ENDING = /\.(md|markdown|mdown|mkdn?|mdwn)$/i;
+
 export function isDocumentPath(path: string): boolean {
-  return path.endsWith(".md") && isPlainPath(path);
+  return MARKDOWN_ENDING.test(path) && isPlainPath(path);
 }
 
 /** The folder a `.gitkeep` file marks, or null if `path` is not one in a folder the app shows. */

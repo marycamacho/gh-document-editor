@@ -38,7 +38,7 @@ Not in version 1.0:
 - Reviews or approvals. Wordwell uses a pull request only where a repository requires one, and merges it at once (section 3.3).
 - Drafts. A document is either published or not. A group that wants drafts can keep them in a folder or put "draft" in the name.
 - Two people typing in the same document at the same time.
-- Images (section 4.10), and any file type other than markdown (`.md`) documents.
+- Images (section 4.10), and any file type other than markdown documents (names ending in `.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn` or `.mdwn`, in any letter case).
 - Publishing while offline.
 - Installed phone apps and an updated desktop app. They come later (section 9).
 
@@ -313,7 +313,7 @@ Requests:
 - Every route that changes something checks the request origin and requires a custom header, which blocks requests forged by other sites.
 - Every route except sign-in checks that the repository is in the person's list before it calls GitHub.
 - Every change is refused by the service if the repository is read-only for the person or cannot be used (section 3.3).
-- The service checks every path. No part of a path may be empty or start with a dot. This also refuses `..`, which means "the folder above". Two dots inside a name, as in `notes..md`, are allowed. It must end in `.md`. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
+- The service checks every path. No part of a path may be empty or start with a dot. This also refuses `..`, which means "the folder above". Two dots inside a name, as in `notes..md`, are allowed. It must end in one of the markdown endings in section 2. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
 - The app writes only to the default branch, and to temporary branches named `wordwell/<random>` for pull requests, which it deletes once merged or refused. It never forces a change.
 - Who is editing is shown only to people who can open that repository.
 - Requests are rate limited.
@@ -429,3 +429,4 @@ Any time after #9:
 18. **Adding a repository.** Owners and admins of a repository can add it, as GitHub allows. It starts in Wordwell, which says an owner or admin is needed and opens GitHub. GitHub sends the person back, and Wordwell checks the rules then. *Added January 1, 2027.*
 19. **When a publish cannot be done.** The text is kept, and the person gets a message to copy and send to an owner or admin of the repository, saying what Wordwell needs and what they can do. *Added January 1, 2027.*
 20. **Read-only access.** The app knows each person's permissions. A repository they cannot publish to is marked "Read-only" in the list and on its screens, which offer no way to change it. The app checks again with GitHub when they start a change. *Added January 1, 2027.*
+21. **Markdown file endings.** Every ending GitHub treats as markdown is shown and opened. New documents are named with `.md`. *Added January 1, 2027.*

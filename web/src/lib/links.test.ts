@@ -11,6 +11,7 @@ describe("a link in a document", () => {
     ["./next.md", "docs/guides/next.md"],
     ["../README.md", "docs/README.md"],
     ["/README.md", "README.md"],
+    ["other.markdown", "docs/guides/other.markdown"],
     ["notes..md", "docs/guides/notes..md"],
     ["a%20b.md", "docs/guides/a%20b.md"],
     ["a b.md", "docs/guides/a%20b.md"],
