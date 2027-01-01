@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { seal, unseal, type Sealed } from "./crypto";
 import { renewTokens, type Person, type Tokens } from "./github-auth";
+import type { Repository } from "./repositories";
 import { log } from "./log";
 
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
@@ -66,6 +67,17 @@ export class Session extends DurableObject<Env> {
       this.renewal = null;
     });
     return this.renewal;
+  }
+
+  /** The repository list kept with this session, or null if it has not been fetched yet. */
+  async repositories(): Promise<Repository[] | null> {
+    if (!(await this.load())) return null;
+    return (await this.ctx.storage.get<Repository[]>("repositories")) ?? null;
+  }
+
+  /** Does nothing once the session has ended, so a slow answer cannot leave data behind. */
+  async saveRepositories(repositories: Repository[]): Promise<void> {
+    if (await this.load()) await this.ctx.storage.put("repositories", repositories);
   }
 
   async end(): Promise<void> {

@@ -16,7 +16,7 @@ use crate::github::ApiError;
 
 const GITHUB: &str = "https://github.com";
 
-/// The GitHub App's Client ID ("Cirdia Docs Editor", owned by @marycamacho) —
+/// The Client ID of the desktop app's own GitHub App —
 /// public information, not a secret (device flow uses no client secret).
 /// Baked in so users configure nothing; the GITHUB_APP_CLIENT_ID config key
 /// overrides it for testing against another App registration.
@@ -29,7 +29,9 @@ fn client_id() -> Result<String, ApiError> {
         .filter(|s| !s.is_empty())
         .or_else(|| Some(DEFAULT_CLIENT_ID.to_string()).filter(|s| !s.is_empty()))
         .ok_or_else(|| {
-            ApiError::state("The app build is missing its GitHub App Client ID — tell Mary.")
+            ApiError::state(
+                "This copy of the app is missing a setting it needs to sign in. Download the app again.",
+            )
         })
 }
 

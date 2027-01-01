@@ -37,10 +37,18 @@ One GitHub App, `wordwell-page`, is used by production and local development. Re
 | Callback URLs | `https://wordwell.page/auth/callback` and `http://localhost:8787/auth/callback`. Leave wildcard matching off. GitHub may label this field as a redirect. It is not the Setup URL |
 | Expire user authorization tokens | On |
 | Request user authorization (OAuth) during installation | Off |
+| Setup URL | `https://wordwell.page/` |
+| Redirect on update | On |
 | Enable Device Flow | Off |
 | Webhook → Active | Off |
-| Repository permissions | Contents: read and write. Metadata: read-only |
+| Repository permissions | Contents: read and write. Pull requests: read and write. Metadata: read-only |
 | Where can this GitHub App be installed? | Any account |
+
+GitHub allows one Setup URL, so after adding a repository during local development GitHub sends you
+to production. To try the return step locally, open
+`http://localhost:8787/?installation_id=<number>` yourself. The number is at the end of the
+address of the installation's page on GitHub, under **Settings → Applications → Installed GitHub
+Apps → Configure**.
 
 The Client ID is in `wrangler.jsonc`. It is not a secret. The desktop app has its own GitHub App,
 which this one does not affect.

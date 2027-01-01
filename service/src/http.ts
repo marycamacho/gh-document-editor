@@ -39,7 +39,22 @@ const PROBLEMS = {
   request_blocked: [403, "This request was blocked. Reload the page and try again."],
   signed_out: [401, "You are signed out. Sign in to continue."],
   too_many_requests: [429, "That was a lot of requests at once. Try again in a minute."],
+  github_rate_limited: [429, "GitHub is asking us to slow down. Try again in a minute."],
   github_unavailable: [503, "GitHub is not responding. Try again in a minute."],
+  repository_not_found: [404, "You no longer have access to this repository."],
+  installation_not_found: [
+    404,
+    "Wordwell could not find the repositories you just added. Tap Refresh to see your list.",
+  ],
+  repository_unusable: [
+    409,
+    "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.",
+  ],
+  read_only: [403, "You can read this repository, but you cannot change it."],
+  too_many_repositories: [
+    422,
+    "You can open more repositories than Wordwell can list at once. Remove the Wordwell GitHub App from repositories you no longer use, then try again.",
+  ],
   unexpected: [500, "Something went wrong on our side. Try again in a minute."],
 } as const;
 export type Problem = keyof typeof PROBLEMS;

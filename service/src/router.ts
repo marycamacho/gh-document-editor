@@ -5,9 +5,11 @@
  * no sign-in has to say so.
  */
 import { sha256 } from "./crypto";
-import { clearCookie, problem, readCookie, SESSION_COOKIE, setCookie } from "./http";
-import { log } from "./log";
+import { GitHubApi } from "./github-api";
 import type { Person } from "./github-auth";
+import { clearCookie, problem, readCookie, SESSION_COOKIE, setCookie } from "./http";
+import { type Access, type Repository, openRepository } from "./repositories";
+import { log } from "./log";
 
 export interface PublicContext {
   request: Request;
@@ -18,6 +20,14 @@ export interface PublicContext {
 export interface SignedInContext extends PublicContext {
   person: Person;
   accessToken: string;
+  /** Calls GitHub with the person's own token. One for each request. */
+  github: GitHubApi;
+  session: Awaited<ReturnType<typeof sessionFor>>;
+}
+
+/** A repository that passed the shared check: in the person's list, and usable. */
+export interface RepositoryContext extends SignedInContext {
+  repository: Repository;
 }
 
 interface RouteBase {
@@ -27,7 +37,9 @@ interface RouteBase {
 type Handler<Context> = (context: Context) => Response | Promise<Response>;
 export type Route =
   | (RouteBase & { access: "public"; handle: Handler<PublicContext> })
-  | (RouteBase & { access: "signed-in"; handle: Handler<SignedInContext> });
+  | (RouteBase & { access: "signed-in"; handle: Handler<SignedInContext> })
+  | (RouteBase & { access: "repository"; needs: Access; handle: Handler<RepositoryContext> });
+type SignedInRoute = Exclude<Route, { access: "public" }>;
 
 /** Sent by the web app on every change. Other sites cannot add it to a request. */
 export const APP_HEADER = "X-Wordwell";
@@ -52,10 +64,7 @@ async function runPublic(
   return success ? route.handle(context) : problem("too_many_requests");
 }
 
-async function runSignedIn(
-  route: Extract<Route, { access: "signed-in" }>,
-  context: PublicContext,
-): Promise<Response> {
+async function runSignedIn(route: SignedInRoute, context: PublicContext): Promise<Response> {
   const { env, request } = context;
   const sessionId = readCookie(request, SESSION_COOKIE);
   if (!sessionId) return problem("signed_out");
@@ -63,7 +72,8 @@ async function runSignedIn(
   const { success } = await env.SESSION_LIMIT.limit({ key: await sha256(sessionId) });
   if (!success) return problem("too_many_requests");
 
-  const session = await (await sessionFor(env, sessionId)).open();
+  const stub = await sessionFor(env, sessionId);
+  const session = await stub.open();
   if (session.status === "unavailable") return problem("github_unavailable");
   if (session.status === "signed-out") {
     const response = problem("signed_out");
@@ -72,10 +82,25 @@ async function runSignedIn(
   }
 
   const { person, accessToken } = session;
-  const response = await route.handle({ ...context, person, accessToken });
-  // Restart the browser's 30 days too, to match the session's.
-  setCookie(response, SESSION_COOKIE, sessionId);
+  const signedIn: SignedInContext = {
+    ...context,
+    person,
+    accessToken,
+    github: new GitHubApi(accessToken),
+    session: stub,
+  };
+  const response = await handleSignedIn(route, signedIn);
+  // Restart the browser's 30 days too, to match the session's. Not when the
+  // route found that GitHub no longer accepts the sign-in.
+  if (response.status !== 401) setCookie(response, SESSION_COOKIE, sessionId);
   return response;
+}
+
+async function handleSignedIn(route: SignedInRoute, context: SignedInContext): Promise<Response> {
+  if (route.access === "signed-in") return route.handle(context);
+  const repository = await openRepository(context, route.needs);
+  if (repository instanceof Response) return repository;
+  return route.handle({ ...context, repository });
 }
 
 async function dispatch(routes: readonly Route[], request: Request, env: Env): Promise<Response> {

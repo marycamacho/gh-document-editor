@@ -8,7 +8,7 @@ The desktop app, version 0.1.3, is still in this repo. Its spec is [archived](ar
 
 ## 1. What it is
 
-Wordwell is a web app for reading, writing and organizing markdown documents that are stored in GitHub repositories. It is for people who do not use git and should not need to learn it. They sign in with a GitHub account, pick a document library, and work with documents and folders.
+Wordwell is a web app for reading, writing and organizing markdown documents that are stored in GitHub repositories. It is for people who do not use git and should not need to learn it. They sign in with a GitHub account, pick a repository, and work with documents and folders.
 
 Many teams keep their documents in GitHub repositories because some of the team works there, often with AI tools in a code editor. Wordwell gives the less technical people on the team access to the same documents. In order of importance, they need to:
 
@@ -17,8 +17,6 @@ Many teams keep their documents in GitHub repositories because some of the team 
 3. Add a document when something is missing.
 
 These come first. Organizing documents and folders, and updating links (sections 4.7 to 4.9), are built after people are using the first three. Images come after version 1.0 (section 4.10).
-
-A **library** is one GitHub repository that the app can open.
 
 Wordwell works on phones, tablets and computers from one address, `wordwell.page`. It can be added to a phone home screen or installed on a computer from the browser.
 
@@ -31,13 +29,13 @@ Goals:
 - A person with no git knowledge can do everything in section 4 from a phone.
 - Typed text is never lost.
 - Nobody overwrites another person's work without seeing it first.
-- Adding a library needs no code change and no new release.
+- Adding a repository needs no code change and no new release.
 - Access follows GitHub permissions. The app has no permission system of its own.
 - The app names no business or person in its interface, messages or guide.
 
 Not in version 1.0:
 
-- Reviews, approvals or pull requests.
+- Reviews or approvals. Wordwell uses a pull request only where a repository requires one, and merges it at once (section 3.3).
 - Drafts. A document is either published or not. A group that wants drafts can keep them in a folder or put "draft" in the name.
 - Two people typing in the same document at the same time.
 - Images (section 4.10), and any file type other than markdown (`.md`) documents.
@@ -46,56 +44,68 @@ Not in version 1.0:
 
 ### Words used in the app
 
-The app never shows git words such as branch, commit, merge, pull request, stash or conflict. It uses these:
+The app never shows git words such as branch, commit, merge, pull request, stash or conflict. The one exception is "repository". It uses these:
 
 | In the app | What happens in GitHub |
 |---|---|
-| Library | A repository |
-| Publish | Commits the document to the default branch |
+| Publish | Commits the document to the default branch, directly or through a pull request that is merged at once |
 | Update my copy | Combines the latest published version with the person's changes |
 
-## 3. Libraries
+## 3. Repositories
 
-### 3.1 Adding a library
+### 3.1 Adding a repository
 
-The owner of a repository installs the Wordwell GitHub App (`wordwell-page`) on it. The repository then appears as a library for every person who can open it on GitHub. Removing the GitHub App removes the library.
+Anyone with a GitHub account can sign in and add repositories they own or are an admin of:
 
-Anyone with a GitHub account can sign in and add repositories they own.
+1. In Wordwell, the person taps **Add a repository**. Wordwell tells them "You need to be an owner or admin of the repository to add it." and opens GitHub.
+2. On GitHub, they choose the repository and confirm. This installs the Wordwell GitHub App (`wordwell-page`) on it. GitHub lets only owners and admins do this: the owner of a personal account, or the owners of an organization and the admins of its repositories. An organization can turn off adding by admins. Anyone else can only send the organization's owners a request.
+3. GitHub sends them back to Wordwell, which checks the rules of each repository they chose (section 3.3). A repository that can be used is added. For one that cannot, Wordwell shows the message in section 8, with a link to remove the GitHub App from it on GitHub.
+
+The checks come after GitHub because Wordwell cannot see a private repository until the GitHub App is installed on it. GitHub cannot open its page with the repository already chosen, so the person picks it there.
+
+A repository that was added appears in Wordwell for every person who can open it on GitHub. Removing the GitHub App removes it from Wordwell.
 
 ### 3.2 What each person sees
 
-The library list holds the repositories that have the GitHub App installed and that this person can open. It is fetched at each sign-in and when the person taps **Refresh**. The app opens the last library used on that device.
+The repository list holds the repositories that have the GitHub App installed, that this person can open, and that can be used (section 3.3). It is fetched at each sign-in and when the person taps **Refresh**. A person works in one repository at a time and can switch to another from the list. The app opens the last repository used on that device.
 
 | GitHub permission | What the person can do |
 |---|---|
 | Read | Open and read documents |
 | Write or higher | Everything in section 4 |
-| None | The library is not shown |
+| None | The repository is not shown |
 
-A person with no libraries sees what a library is and a link to add one.
+A person with no repositories sees how to add one.
 
 ### 3.3 Repositories that cannot be used
 
-Publishing writes straight to the default branch. Some repositories have rules that prevent this, for example rules that require a pull request, an approval or a passing check. Wordwell does not work with them.
+Publishing writes to the default branch in one of two ways:
 
-The app checks the rules before it opens a library. A repository that cannot be used stays in the list, marked as unavailable, with the reason. Rules that do not get in the way, such as preventing the default branch from being deleted, are fine.
+- **Directly**, when the repository allows it.
+- **Through a pull request**, when the repository requires one but needs no approvals and no passing checks. Wordwell opens the pull request, merges it at once and deletes its branch. The person only taps **Publish**.
 
-### 3.4 What a library shows
+Wordwell cannot wait for an approval or a check, so it does not work with repositories that require either, or with rules that stop both ways, such as rules that limit who can publish.
 
-A library is the whole repository. The app shows folders that contain markdown documents at any depth, and empty folders made with the app. It does not show other files, or files and folders whose names start with a dot.
+The app checks the rules when a repository is added, and again for each person's list at sign-in and after **Refresh**, in case the rules have changed. It records which of the two ways each repository uses. A repository that cannot be used never appears in the list and cannot be opened, even to read. When it is added, the app shows the reason, in the message in section 8. Rules that do not get in the way, such as preventing the default branch from being deleted, are fine. Any rule the app does not know counts as getting in the way.
+
+Rules can change after a repository is added, and other things can stop a publish. Section 4.3 says what the person sees then.
+
+### 3.4 What a repository shows
+
+The app shows the whole repository: folders that contain markdown documents at any depth, and empty folders made with the app. It does not show other files, or files and folders whose names start with a dot.
 
 ## 4. What a person can do
 
 ### 4.1 Sign in
 
-The person taps **Sign in with GitHub** and approves the app once. They return signed in, with their library list. Their name comes from their GitHub profile. They stay signed in for 30 days after their last use.
+The person taps **Sign in with GitHub** and approves the app once. They return signed in, with their repository list. Their name comes from their GitHub profile. They stay signed in for 30 days after their last use.
 
 ### 4.2 Browse and read
 
-- The library shows as a tree of folders and documents. A filter box narrows it by name.
+- The repository shows as a tree of folders and documents. A filter box narrows it by name.
 - Tapping a document shows it as a formatted page. Where the document has an image, the page shows the image's description and says that images are not shown yet.
 - Mermaid diagrams, which are written as text in the document, show as diagrams. If one cannot be drawn, the page shows its text and says so. In the editor they are edited as text, and Preview shows the diagram.
-- A link to another document in the library opens it in the app. Other links open in a new browser tab.
+- A link to another document in the repository opens it in the app. Other links open in a new browser tab.
 - On a phone, the tree and the document are separate screens. On a wide screen they sit side by side.
 
 ### 4.3 Edit and publish a document
@@ -110,9 +120,38 @@ A browser can delete what a site has stored. Safari does this when a site has no
 
 The editor has Write and Preview views, and find and replace.
 
+**When a publish cannot be done.** Some problems pass, such as a lost connection or GitHub not responding. For those the person sees **Try again**. Others need an owner or admin of the repository to act: new rules Wordwell cannot work with, lost write access, or an archived repository. For those the person sees:
+
+> **Your changes could not be published**
+> They are still here, and saved on this device. Send the message below to an owner or admin of this repository so they can fix it.
+> [message] **Copy**
+
+The screen names who to contact: the account that owns a personal repository, or, for an organization's repository, the organization's owners or the repository's admins. The message is written for them. It names the repository, the document's path and the time, explains what Wordwell needs, says what they can do, and ends with GitHub's own reason. For new rules it says:
+
+```
+Wordwell could not publish a change to <owner>/<repository>.
+Document: <path>
+Time: <date and time, UTC>
+
+This repository now has rules that Wordwell cannot work with. Wordwell
+publishes changes directly, or through pull requests that need no
+approvals and no checks. It cannot wait for approvals or checks.
+
+To keep using Wordwell with this repository, remove the approval and
+check requirements for its main branch in the repository's settings on
+GitHub. Otherwise, tell the people using Wordwell that this repository
+cannot be used with it.
+
+GitHub said: <GitHub's reason>
+
+The person's changes are safe in Wordwell on their device.
+```
+
+For lost write access it says "This person no longer has permission to change this repository. To let them publish again, give them write access on GitHub." For an archived repository it says "This repository is archived, so nothing can be published to it. To use it again, unarchive it on GitHub." The message never contains the document's text, a token or anything else secret.
+
 ### 4.4 Seeing who is editing
 
-When a person taps Edit, other people who open the library in Wordwell see "Being edited by" with the person's name and the time, in the tree and on the document.
+When a person taps Edit, other people who open the repository in Wordwell see "Being edited by" with the person's name and the time, in the tree and on the document.
 
 When someone taps Edit on a document that another person is editing, the app says who and since when. They can go back or edit anyway. It is a warning and not a lock, because a person who forgets to finish would block everyone else.
 
@@ -165,19 +204,19 @@ When a document or folder is renamed or moved, the app updates:
 - links and images inside the moved documents
 - links to them in other documents
 
-It changes only the link address, and only when the address points to a file that exists in the library. Links it cannot work out are left alone and listed for the person. The move and the link updates are published together as one change.
+It changes only the link address, and only when the address points to a file that exists in the repository. Links it cannot work out are left alone and listed for the person. The move and the link updates are published together as one change.
 
 Unpublished text on someone's device is not changed.
 
 ### 4.10 Images (after version 1.0)
 
-Images will show in documents, including in private libraries. They will load only through the service.
+Images will show in documents, including in private repositories. They will load only through the service.
 
 While editing, a person can add an image by picking a file, taking or choosing a photo, pasting, or dragging it in.
 
 - PNG, JPEG, GIF and WebP are accepted. SVG is not, because it can carry scripts.
 - The browser resizes an image to at most 2,000 pixels on its longest side and saves it again. This also removes the location data that phones add to photos. GIF files are uploaded unchanged. The limit after resizing is 5 MB.
-- The app suggests a folder for the image: the one this document's images are already in, or else the one that holds most of the library's images. If the library has no images, it suggests the document's own folder. The person can choose another folder, and the app remembers the choice for that library on that device.
+- The app suggests a folder for the image: the one this document's images are already in, or else the one that holds most of the repository's images. If the repository has no images, it suggests the document's own folder. The person can choose another folder, and the app remembers the choice for that repository on that device.
 - The app adds the image at the cursor. An image name that already exists in that folder gets a number added.
 - The image is kept on the device with the text and is published with the document.
 
@@ -200,9 +239,9 @@ Browser                               Service                      GitHub
 
 ### 5.2 Service
 
-The service signs people in, passes requests to GitHub and serves the web app. It runs on Cloudflare Workers. It stores sessions, tokens, each session's library list, and who is editing which document. It stores no document text.
+The service signs people in, passes requests to GitHub and serves the web app. It runs on Cloudflare Workers. It stores sessions, tokens, each session's repository list, and who is editing which document. It stores no document text.
 
-Who is editing is kept in one Durable Object for each library.
+Who is editing is kept in one Durable Object for each repository.
 
 Sessions are kept in Durable Objects, one for each session. GitHub accepts each token renewal code once, and a Durable Object makes sure only one renewal runs at a time.
 
@@ -214,22 +253,25 @@ It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 out
 
 - One GitHub App, `wordwell-page`, is used by production and local development.
 - It is registered as public, because a private one can be installed only on the account that owns it.
-- Permissions: Contents read and write, Metadata read.
+- Permissions: Contents read and write, Pull requests read and write, Metadata read. Pull requests are only for repositories that require them (section 3.3).
 - **Request user authorization during installation** is off, so that every sign-in starts from the app and is checked.
+- **Setup URL** is `https://wordwell.page/`, with **Redirect on update** on, so GitHub sends people back to Wordwell after they add repositories (section 3.1). GitHub adds the installation's number to the address. The service does not trust it: it must be one of the person's own installations, from GitHub's answer to their own sign-in.
 
 ### 5.4 GitHub calls
 
 | Action | GitHub call |
 |---|---|
-| Library list | `GET /user/installations`, then `GET /user/installations/{id}/repositories` |
+| Adding a repository | The browser opens `https://github.com/apps/wordwell-page/installations/new`. GitHub sends the person back to the Setup URL |
+| Repository list | `GET /user/installations`, then `GET /user/installations/{id}/repositories`. Rules checks that do not fit in one request continue in the next |
 | Rules check | `GET /repos/{o}/{r}/rules/branches/{branch}` for rulesets, and `refUpdateRule` in GraphQL for older branch protection |
 | Tree | `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1` |
 | Read a document | `GET /repos/{o}/{r}/contents/{path}` in the raw format. The default format has no content for files over 1 MB |
 | Check for a newer version | `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
 | Get the version an edit started from | `GET /repos/{o}/{r}/git/blobs/{sha}` |
 | Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action |
+| Publish through a pull request | The same commit, then `POST /git/refs` for a temporary branch, `POST /pulls`, `PUT /pulls/{n}/merge` with a merge method the repository allows, and `DELETE /git/refs/heads/{temporary}`. If the merge is refused, the pull request is closed and the branch deleted |
 
-GitHub refuses the last step of a publish if the default branch has changed since the app looked. The app then starts again from the latest version. If the document itself changed, section 4.5 applies.
+GitHub refuses the last step of a publish if the default branch has changed since the app looked. This applies to the merge too. The app then starts again from the latest version. If the document itself changed, section 4.5 applies.
 
 The browser remembers which version an edit started from. **Update my copy** compares that version, the person's text and the latest version.
 
@@ -249,11 +291,11 @@ Sign-in and sessions:
 Requests:
 
 - Every route that changes something checks the request origin and requires a custom header, which blocks requests forged by other sites.
-- Every route except sign-in checks that the library is in the person's list before it calls GitHub.
-- Every change is refused by the service if the library is read-only for the person or cannot be used (section 3.3).
+- Every route except sign-in checks that the repository is in the person's list before it calls GitHub.
+- Every change is refused by the service if the repository is read-only for the person or cannot be used (section 3.3).
 - The service checks every path. A path must not contain `..`, and no part may start with a dot. It must end in `.md`. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
-- The app writes only to the default branch and never forces a change.
-- Who is editing is shown only to people who can open that library.
+- The app writes only to the default branch, and to temporary branches named `wordwell/<random>` for pull requests, which it deletes once merged or refused. It never forces a change.
+- Who is editing is shown only to people who can open that repository.
 - Requests are rate limited.
 
 Browser:
@@ -276,22 +318,26 @@ Operations:
 - **Phone first.** Every screen works at 360 pixels wide, with touch targets of at least 44 pixels.
 - **Browsers.** Current Safari on iOS, Chrome on Android, and Chrome, Safari, Firefox and Edge on computers.
 - **Accessibility.** Every action works by keyboard, controls have labels, and contrast meets WCAG AA.
-- **Large libraries.** A library with 2,000 documents loads and filters without a visible delay.
-- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. One end-to-end test runs the main actions against a test library.
+- **Large repositories.** A repository with 2,000 documents loads and filters without a visible delay.
+- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. One end-to-end test runs the main actions against a test repository.
 
 ## 8. Problems and messages
 
 | Situation | What the person sees |
 |---|---|
 | Session expired | The sign-in screen. Their text is restored after sign-in |
-| Access to a library removed | "You no longer have access to this library." It leaves the list |
-| Library cannot be used | "This library has rules that stop Wordwell from publishing to it", with the rule |
+| Access to a repository removed | "You no longer have access to this repository." It leaves the list |
+| Adding a repository | Before GitHub opens: "You need to be an owner or admin of the repository to add it." |
+| Repository cannot be used | When it is added: "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.", with a link to remove it on GitHub. It never appears in the list and cannot be opened |
+| Not an owner or admin, so GitHub sent a request instead | "GitHub sent your request to the organization's owners. The repository appears here after they add it." |
+| Added repositories not found | "Wordwell could not find the repositories you just added. Tap Refresh to see your list." |
 | Read-only access | Documents open. Editing and organizing are not offered |
 | Offline | Publish is off, with a short note. Typing continues |
-| Publish fails | A message with **Try again**. The text stays in the editor |
-| GitHub refuses a publish because of a new rule | The library's rule message. The text stays in the editor |
+| Publish fails for a reason that passes | A message with **Try again**. The text stays in the editor |
+| Publish refused: new rules, lost write access or archived repository | "Your changes could not be published", with a message to copy and send to an owner or admin of the repository (section 4.3). The text stays in the editor and on the device |
 | Document changed in the meantime | Section 4.5 |
-| Library too large to list completely | "This library is too large to show in full" |
+| Repository too large to list completely | "This repository is too large to show in full" |
+| More repositories than one request can list | "You can open more repositories than Wordwell can list at once. Remove the Wordwell GitHub App from repositories you no longer use, then try again." |
 | Too many requests | "GitHub is asking us to slow down. Try again in a minute." |
 
 ## 9. Installed apps
@@ -299,7 +345,8 @@ Operations:
 The web app comes first. Installed apps are planned after it, and should share its screens and behavior.
 
 - The desktop app, version 0.1.3, stays in this repo and can still be downloaded. It gets no new features until the web app is in use. It works differently: for example, it publishes with pull requests.
-- The desktop app has its own GitHub App. A repository needs the new GitHub App, `wordwell-page`, to be a library in the web app.
+- Nobody relies on the desktop app until it is brought up to date (#16). Until then, keeping it working is not a concern for web app work.
+- The desktop app has its own GitHub App. A repository needs the new GitHub App, `wordwell-page`, to be used in the web app.
 - The screens are built so that an installed app can reuse them.
 
 ## 10. Before version 1.0.0
@@ -315,7 +362,7 @@ Done:
 
 First, so that people can start using it:
 
-1. [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Library list
+1. [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Repository list and adding a repository
 2. [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
 3. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
 4. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
@@ -348,9 +395,12 @@ Any time after #9:
 8. **Notice that someone is editing a document.** Yes, as soon as they tap Edit. It is a warning and not a lock.
 9. **Images.** After version 1.0. *Changed January 1, 2027.* When they are added: resized to 2,000 pixels, with a 5 MB limit, in a folder the person can choose.
 10. **Installed apps.** The desktop app is kept and brought up to date after the web app is in use. *Changed January 1, 2027.*
-11. **Publishing.** Straight to the default branch, without pull requests. *Added December 31.*
-12. **Repositories with rules that prevent publishing.** Not supported. *Added December 31.*
-13. **Library settings file.** None. *Added December 31.*
+11. **Publishing.** To the default branch, directly, or through a pull request that Wordwell opens and merges at once where the repository requires one. *Added December 31. Changed January 1, 2027.*
+12. **Repositories with rules that prevent publishing.** Repositories that require approvals or passing checks, or that otherwise stop both ways of publishing, are not supported. They never appear in the list and cannot be opened, even to read. The app shows the reason when the repository is added: it has rules that prevent auto-publishing. *Added December 31. Changed January 1, 2027.*
+18. **Adding a repository.** Owners and admins of a repository can add it, as GitHub allows. It starts in Wordwell, which says an owner or admin is needed and opens GitHub. GitHub sends the person back, and Wordwell checks the rules then. *Added January 1, 2027.*
+19. **When a publish cannot be done.** The text is kept, and the person gets a message to copy and send to an owner or admin of the repository, saying what Wordwell needs and what they can do. *Added January 1, 2027.*
+13. **Repository settings file.** None. *Added December 31.*
 14. **Drafts.** None. Text that is not published stays on the person's device. *Added December 31.*
 15. **A document that changed in the meantime.** The person updates their copy and chooses only where both changed the same place. *Added December 31.*
 16. **Diagrams.** Mermaid diagrams show in documents from the first release. *Added January 1, 2027.*
+17. **The word for a repository.** The app says "repository", as GitHub does. It no longer calls them libraries. It is the only git word the app uses: branch, commit, merge, pull request and the others stay out (section 2). *Added January 1, 2027.*
