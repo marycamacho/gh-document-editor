@@ -3,7 +3,7 @@
  * sees it. Each person's text is kept under their own GitHub name, so someone
  * else who signs in on the same device is not shown it.
  */
-import type { DocumentText } from "./text";
+import { type DocumentText, encodeText } from "./text";
 
 export interface Draft extends DocumentText {
   /** "owner/name" */
@@ -14,7 +14,23 @@ export interface Draft extends DocumentText {
   savedAt: number;
   /** The open editor that wrote it, so two tabs never delete each other's text. */
   editor: string;
+  /** Versions of this text that were sent to be published. The answer may not have arrived. */
+  sent?: string[];
 }
+
+/** A publish that worked. */
+export interface Published {
+  repository: string;
+  path: string;
+  /** The version it replaced, or null for a new document. */
+  base: string | null;
+  version: string;
+  content: DocumentText;
+  /** The editor that published it. The person may have left it since. */
+  editor: string;
+}
+
+type Listener = (published?: Published) => void;
 
 const PREFIX = "wordwell-draft:";
 const keyOf = (person: string, { repository, path }: Pick<Draft, "repository" | "path">) =>
@@ -24,10 +40,20 @@ const keyOf = (person: string, { repository, path }: Pick<Draft, "repository" | 
 export class NotSaved extends Error {}
 
 export class Drafts {
+  private readonly listeners = new Set<Listener>();
+  /** What is being published now. The answer says whether it is still unsaved. */
+  private readonly sending = new Set<string>();
+
   constructor(
     private readonly person: string,
     private readonly storage: Storage = localStorage,
   ) {}
+
+  /** Calls `listener` after each change made in this tab. Returns how to stop. */
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
 
   save(draft: Draft): void {
     try {
@@ -35,6 +61,27 @@ export class Drafts {
     } catch {
       throw new NotSaved();
     }
+    this.changed();
+  }
+
+  /**
+   * Removes the text that was published. Text written since then stays. If it
+   * continues from what was published, that is now the version it started from.
+   */
+  published(done: Published): void {
+    const draft = this.get(done.repository, done.path);
+    const continues = draft?.sent?.includes(done.version) ?? false;
+    const older = draft?.editor === done.editor && !continues;
+    if (draft && (older || encodeText(draft) === encodeText(done.content))) {
+      this.remove(done.repository, done.path);
+    } else if (draft && continues && draft.base === done.base) {
+      try {
+        this.save({ ...draft, base: done.version });
+      } catch {
+        // The earlier copy is still there.
+      }
+    }
+    this.changed(done);
   }
 
   get(repository: string, path: string): Draft | null {
@@ -50,6 +97,20 @@ export class Drafts {
     } catch {
       // A browser that refuses storage has nothing to remove.
     }
+    this.changed();
+  }
+
+  /** Says that a publish of this document starts, or has ended. */
+  setSending(repository: string, path: string, sending: boolean): void {
+    const key = keyOf(this.person, { repository, path });
+    if (sending) this.sending.add(key);
+    else this.sending.delete(key);
+    this.changed();
+  }
+
+  /** Drafts that nothing is happening to, so the person has to act. */
+  waiting(): Draft[] {
+    return this.all().filter((draft) => !this.sending.has(keyOf(this.person, draft)));
   }
 
   /** This person's drafts, by repository and path. */
@@ -68,6 +129,10 @@ export class Drafts {
       .sort((a, b) =>
         `${a.repository}/${a.path}`.localeCompare(`${b.repository}/${b.path}`, undefined),
       );
+  }
+
+  private changed(published?: Published): void {
+    for (const listener of [...this.listeners]) listener(published);
   }
 
   private read(key: string): Draft | null {

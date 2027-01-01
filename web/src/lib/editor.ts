@@ -13,7 +13,7 @@ import {
   searchKeymap,
   searchPanelOpen,
 } from "@codemirror/search";
-import { Compartment, EditorState } from "@codemirror/state";
+import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { minimalSetup } from "codemirror";
 
@@ -74,7 +74,6 @@ const look = EditorView.theme({
 export interface Editor {
   readonly text: string;
   focus(): void;
-  setReadOnly(readOnly: boolean): void;
   toggleFind(): void;
   destroy(): void;
 }
@@ -88,7 +87,6 @@ export function createEditor(
   covered: () => number,
 ): Editor {
   const root = parent.shadowRoot ?? parent.attachShadow({ mode: "open" });
-  const readOnly = new Compartment();
   const view = new EditorView({
     parent: root,
     root,
@@ -110,7 +108,6 @@ export function createEditor(
           top: covered() + (dom.querySelector(".cm-panels-top")?.clientHeight ?? 0),
           bottom: 40,
         })),
-        readOnly.of([]),
         EditorView.contentAttributes.of({
           "aria-label": label,
           spellcheck: "true",
@@ -128,12 +125,6 @@ export function createEditor(
       return view.state.sliceDoc();
     },
     focus: () => view.focus(),
-    setReadOnly: (value) =>
-      view.dispatch({
-        effects: readOnly.reconfigure(
-          value ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : [],
-        ),
-      }),
     toggleFind: () => void (searchPanelOpen(view.state) ? closeSearchPanel : openSearchPanel)(view),
     destroy: () => view.destroy(),
   };

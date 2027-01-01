@@ -34,7 +34,7 @@ export function whoToContact(repository: string, { ownerIs }: RefusedPublish): s
 
 const EXPLANATIONS: Record<Refusal["cause"], string> = {
   rules: `This repository now has rules that Wordwell cannot work with. Wordwell
-publishes changes directly, or through pull requests that need no
+saves changes directly, or through pull requests that need no
 approvals and no checks. It cannot wait for approvals or checks.
 
 To keep using Wordwell with this repository, remove the approval and
@@ -42,8 +42,8 @@ check requirements for its main branch in the repository's settings on
 GitHub. Otherwise, tell the people using Wordwell that this repository
 cannot be used with it.`,
   access: `This person no longer has permission to change this repository. To let
-them publish again, give them write access on GitHub.`,
-  archived: `This repository is archived, so nothing can be published to it. To use
+them save again, give them write access on GitHub.`,
+  archived: `This repository is archived, so nothing can be saved to it. To use
 it again, unarchive it on GitHub.`,
 };
 
@@ -55,7 +55,7 @@ export function messageForOwner(
 ): string {
   const utc = time.toISOString().slice(0, 16).replace("T", " ");
   return [
-    `Wordwell could not publish a change to ${repository}.\nDocument: ${path}\nTime: ${utc} UTC`,
+    `Wordwell could not save a change to ${repository}.\nDocument: ${path}\nTime: ${utc} UTC`,
     EXPLANATIONS[cause],
     ...(reason ? [`GitHub said: ${reason}`] : []),
     "The person's changes are safe in Wordwell on their device.",

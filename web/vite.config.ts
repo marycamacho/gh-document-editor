@@ -1,28 +1,41 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
-/** The libraries the app ships, and the license files each one needs to ship with. */
-const LICENSES = {
-  dompurify: ["LICENSE"],
-  marked: ["LICENSE.md"],
-  mermaid: ["LICENSE", "THIRD_PARTY_NOTICES"],
-  svelte: ["LICENSE.md"],
-};
+const LIBRARIES = `${import.meta.dirname}/../node_modules/`;
+const LICENSE_FILE = /^(licen[cs]e|notice|third_party_notices)(\.(md|txt))?$/i;
 
-/** Copies them to /licenses/. The build fails if one is missing. */
+/** The library a file in the build comes from, or null for the app's own. */
+function libraryOf(file: string): string | null {
+  const [, library = null] = /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(file) ?? [];
+  // Mermaid's own parts have its license.
+  return library?.startsWith("@mermaid-js/") ? "mermaid" : library;
+}
+
+/** Copies the license of each library in the build to /licenses/. Fails if one has none. */
 function licenses(): Plugin {
   return {
     name: "licenses",
     apply: "build",
-    generateBundle() {
-      for (const [library, files] of Object.entries(LICENSES)) {
+    generateBundle(_, bundle) {
+      const shipped = new Set<string>();
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        for (const [file, { renderedLength }] of Object.entries(chunk.modules)) {
+          const library = renderedLength > 0 ? libraryOf(file) : null;
+          if (library) shipped.add(library);
+        }
+      }
+      for (const library of shipped) {
+        const files = readdirSync(LIBRARIES + library).filter((name) => LICENSE_FILE.test(name));
+        if (files.length === 0) this.error(`${library} is in the build but has no license file.`);
         for (const file of files) {
+          const name = `${library.replace("@", "").replace("/", "-")}-${file.replace(/\.(md|txt)$/, "")}`;
           this.emitFile({
             type: "asset",
-            fileName: `licenses/${library}-${file.replace(/\.md$/, "")}.txt`,
-            source: readFileSync(`${import.meta.dirname}/../node_modules/${library}/${file}`),
+            fileName: `licenses/${name}.txt`,
+            source: readFileSync(`${LIBRARIES}${library}/${file}`),
           });
         }
       }
@@ -33,6 +46,8 @@ function licenses(): Plugin {
 export default defineConfig({
   root: import.meta.dirname,
   plugins: [svelte({ configFile: "../svelte.config.js" }), licenses()],
+  // Tests mount the screens, which needs the browser's version of Svelte.
+  resolve: process.env.VITEST ? { conditions: ["browser"] } : undefined,
   build: {
     target: "es2022",
     // The content security policy does not allow files written into the page.

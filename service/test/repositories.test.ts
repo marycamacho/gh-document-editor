@@ -207,7 +207,7 @@ const open = (browser: Browser, repository: string) =>
 const UNUSABLE = {
   error: "repository_unusable",
   message:
-    "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.",
+    "This repository cannot be used with Wordwell because it has rules that prevent saving to it. Wordwell works with repositories that allow saving directly, or through pull requests that need no approvals and no checks.",
 };
 
 describe("the repository list", () => {

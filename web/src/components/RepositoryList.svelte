@@ -4,14 +4,15 @@
   import * as api from "../lib/api";
   import type { Draft, Drafts } from "../lib/drafts";
   import { routeTo } from "../lib/route";
+  import UnsavedChanges from "./UnsavedChanges.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
-  import CopyButton from "./CopyButton.svelte";
 
   let {
     name,
     notice,
     drafts,
     installationId,
+    oncontinue,
     onreported,
     onsignedout,
   }: {
@@ -20,13 +21,14 @@
     drafts: Drafts;
     /** Set when GitHub just sent the person back after they changed this installation. */
     installationId: string | null;
+    oncontinue: (draft: Draft) => void;
     onreported: () => void;
     onsignedout: (message: string) => void;
   } = $props();
 
   const ADD_ON_GITHUB = "https://github.com/apps/wordwell-page/installations/new";
   const UNUSABLE =
-    "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.";
+    "This repository cannot be used with Wordwell because it has rules that prevent saving to it. Wordwell works with repositories that allow saving directly, or through pull requests that need no approvals and no checks.";
   const NOT_ALL_CHECKED = "Some repositories could not be checked. Tap Refresh to try again.";
 
   let answer = $state<RepositoriesAnswer | null>(null);
@@ -37,12 +39,14 @@
   let adding = $state(false);
 
   /** Unpublished text on this device, also for repositories that cannot be opened now. */
-  // svelte-ignore state_referenced_locally: the person does not change while this screen is open
-  const unpublished: Draft[] = drafts.all();
+  // svelte-ignore state_referenced_locally: a starting value
+  let unpublished = $state.raw<Draft[]>(drafts.all());
+  // svelte-ignore state_referenced_locally: a starting value
+  let waiting = $state.raw<Draft[]>(drafts.waiting());
   let confirmingSignOut = $state(false);
 
   const canOpen = (repository: string) =>
-    answer?.repositories.some((r) => fullName(r).toLowerCase() === repository.toLowerCase());
+    answer?.repositories.some((r) => fullName(r).toLowerCase() === repository.toLowerCase()) ?? false;
 
   const fullName = (r: { owner: string; name: string }) => `${r.owner}/${r.name}`;
   const reportText = $derived.by(() => {
@@ -94,6 +98,11 @@
     document.title = "Wordwell";
     window.scrollTo(0, 0);
     void (installationId ? reportAdded(installationId) : load());
+    // A publish can finish after the person came here.
+    return drafts.subscribe(() => {
+      unpublished = drafts.all();
+      waiting = drafts.waiting();
+    });
   });
 </script>
 
@@ -102,6 +111,8 @@
   <p>Signed in as {name}.</p>
 
   {#if notice}<p class="notice" role="alert">{notice}</p>{/if}
+
+  <UnsavedChanges {waiting} {drafts} {canOpen} {oncontinue} />
 
   {#if reporting || reportText || report?.unusable.length}
     <section aria-labelledby="added-heading">
@@ -117,27 +128,6 @@
                 >Remove Wordwell from it on GitHub</a
               >
             </p>
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
-  {#if unpublished.length}
-    <section aria-labelledby="unpublished-heading">
-      <h2 id="unpublished-heading">Unpublished changes on this device</h2>
-      <ul>
-        {#each unpublished as draft (`${draft.repository}/${draft.path}`)}
-          <li class="draft">
-            <span>
-              {#if canOpen(draft.repository)}
-                <a href={routeTo(draft.repository, draft.path)}>{draft.path}</a>
-              {:else}
-                {draft.path}
-              {/if}
-              <br /><span class="in-repository">{draft.repository}</span>
-            </span>
-            <CopyButton text={() => draft.text} label="Copy text" />
           </li>
         {/each}
       </ul>
@@ -194,14 +184,14 @@
   >
   {#if confirmingSignOut}
     <ConfirmDialog
-      title="Sign out and delete unpublished changes?"
+      title="Sign out and delete changes that are not saved?"
       confirm="Sign out and delete"
       onconfirm={signOut}
       onclose={() => (confirmingSignOut = false)}
     >
       <p>
-        You have unpublished changes that are only on this device. Signing out deletes them. To keep
-        them, publish them first.
+        You have changes that are not saved yet. They are only on this device. Signing out deletes
+        them. To keep them, save them first.
       </p>
     </ConfirmDialog>
   {/if}
@@ -227,20 +217,6 @@
 
   .unusable p {
     margin: 0.25rem 0;
-    color: var(--text-muted);
-  }
-
-  .draft {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.5rem;
-    overflow-wrap: anywhere;
-  }
-
-  .in-repository {
     color: var(--text-muted);
   }
 

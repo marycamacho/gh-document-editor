@@ -10,12 +10,12 @@ describe("the message for an owner or admin", () => {
       ownerIs: "organization",
       reason: "At least 1 approving review is required.",
     });
-    expect(message).toBe(`Wordwell could not publish a change to team/handbook.
+    expect(message).toBe(`Wordwell could not save a change to team/handbook.
 Document: docs/guide.md
 Time: 2027-01-02 03:04 UTC
 
 This repository now has rules that Wordwell cannot work with. Wordwell
-publishes changes directly, or through pull requests that need no
+saves changes directly, or through pull requests that need no
 approvals and no checks. It cannot wait for approvals or checks.
 
 To keep using Wordwell with this repository, remove the approval and

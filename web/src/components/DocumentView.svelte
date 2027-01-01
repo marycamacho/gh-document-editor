@@ -2,8 +2,9 @@
   import { untrack } from "svelte";
   import * as api from "../lib/api";
   import CopyButton from "./CopyButton.svelte";
+  import DeleteChanges from "./DeleteChanges.svelte";
   import { drawDiagrams } from "../lib/diagrams";
-  import type { Draft } from "../lib/drafts";
+  import type { Draft, Drafts } from "../lib/drafts";
   import { findAnchor, renderDocument } from "../lib/render";
 
   let {
@@ -12,11 +13,13 @@
     anchor,
     content,
     draft,
+    drafts,
     canEdit,
     opening,
     handled,
     onedit,
     onmissing,
+    ondeleted,
   }: {
     repository: string;
     path: string;
@@ -25,6 +28,7 @@
     content: Uint8Array | null;
     /** This person's unpublished text for it, if there is any on this device. */
     draft: Draft | null;
+    drafts: Drafts;
     canEdit: boolean;
     /** The editor is being opened. */
     opening: boolean;
@@ -33,6 +37,8 @@
     handled: (error: api.Problem) => boolean;
     /** The document is not in the repository any more. */
     onmissing: () => void;
+    /** The person deleted their changes. `neverPublished`: there is no document left. */
+    ondeleted: (neverPublished: boolean) => void;
   } = $props();
 
   let problem = $state("");
@@ -82,6 +88,8 @@
 
   $effect(() => {
     void path;
+    // A publish that finishes while the person reads the document.
+    void content;
     untrack(() => void load());
     return () => void latest++;
   });
@@ -102,7 +110,7 @@
   <p id="document-path" tabindex="-1" bind:this={heading}>{path}</p>
   {#if draft}
     <div class="notice">
-      <p>You have unpublished changes to this document. They are only on this device.</p>
+      <p>You have changes to this document that are not saved yet. They are only on this device.</p>
       <div class="actions">
         {#if canEdit}
           <button class="button" type="button" disabled={opening} onclick={onedit}
@@ -110,6 +118,7 @@
           >
         {/if}
         <CopyButton text={() => draft.text} label="Copy text" />
+        <DeleteChanges {draft} {drafts} {ondeleted} />
       </div>
     </div>
   {:else if canEdit && !loading && !problem}

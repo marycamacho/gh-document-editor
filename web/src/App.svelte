@@ -6,7 +6,7 @@
   import SignIn from "./components/SignIn.svelte";
   import * as api from "./lib/api";
   import { rememberPlace, takeArrival, takeInstallation, takePlace } from "./lib/arrival";
-  import { Drafts } from "./lib/drafts";
+  import { type Draft, Drafts } from "./lib/drafts";
   import { lastRepository, rememberRepository } from "./lib/last-repository";
   import { parseRoute, REPOSITORY_LIST, routeTo } from "./lib/route";
 
@@ -22,10 +22,23 @@
   /** Shown above the repository list: why a repository could not be opened, or a request that was sent. */
   let notice = $state("");
   let installationId = $state<string | null>(null);
+  let repositoryScreen = $state<ReturnType<typeof RepositoryScreen>>();
+  /** The address of what is shown. Differs from the browser's only while `leaving`. */
+  let address = location.hash;
+  /** Asking about changes that are not saved, before the address is followed. */
+  let leaving = false;
+  /** The address of a document to open for editing when it is shown. */
+  let resume = $state<string | null>(null);
 
-  function goTo(address: string) {
-    history.replaceState(null, "", address);
-    route = parseRoute(location.hash);
+  function showAddress() {
+    leaving = false;
+    address = location.hash;
+    route = parseRoute(address);
+  }
+
+  function goTo(place: string) {
+    history.replaceState(null, "", place);
+    showAddress();
   }
 
   async function start() {
@@ -56,9 +69,30 @@
     screen = "signed-in";
   }
 
+  /** After a link, or the browser's Back or Forward button. */
   function moved() {
-    route = parseRoute(location.hash);
+    const next = parseRoute(location.hash);
+    const elsewhere = next.repository !== route.repository || next.path !== route.path;
+    leaving = elsewhere && (repositoryScreen?.ask(leave, stay) ?? false);
+    if (leaving) return;
+    repositoryScreen?.stopAsking();
+    leave();
+  }
+
+  function continueEditing(draft: Draft | null) {
+    resume = draft && routeTo(draft.repository, draft.path);
+    if (resume) location.hash = resume;
+  }
+
+  function leave() {
+    showAddress();
     if (route.repository) notice = "";
+  }
+
+  function stay() {
+    if (!leaving) return;
+    leaving = false;
+    history.pushState(null, "", address);
   }
 
   /** A sign-in that ended while the app was open. */
@@ -71,6 +105,7 @@
   /** A repository that cannot be opened any more. */
   function closeRepository(why: string) {
     rememberRepository(null);
+    resume = null;
     notice = why;
     goTo(REPOSITORY_LIST);
   }
@@ -97,10 +132,13 @@
 {:else if route.repository}
   {#key route.repository}
     <RepositoryScreen
+      bind:this={repositoryScreen}
       repository={route.repository}
       path={route.path}
       anchor={route.anchor}
       {drafts}
+      {resume}
+      oncontinue={continueEditing}
       onsignedout={signedOut}
       onclosed={closeRepository}
     />
@@ -111,6 +149,7 @@
     {notice}
     {drafts}
     {installationId}
+    oncontinue={continueEditing}
     onreported={() => (installationId = null)}
     onsignedout={signedOut}
   />

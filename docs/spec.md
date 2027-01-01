@@ -36,10 +36,10 @@ Goals:
 Not in version 1.0:
 
 - Reviews or approvals. Wordwell uses a pull request only where a repository requires one, and merges it at once (section 3.3).
-- Drafts. A document is either published or not. A group that wants drafts can keep them in a folder or put "draft" in the name.
+- Drafts. Saving a document makes it the version everyone reads. A group that wants drafts can keep them in a folder or put "draft" in the name.
 - Two people typing in the same document at the same time.
 - Images (section 4.10), and any file type other than markdown documents (names ending in `.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn` or `.mdwn`, in any letter case).
-- Publishing while offline.
+- Saving while offline.
 - Installed phone apps and an updated desktop app. They come later (section 9).
 
 ### Words used in the app
@@ -48,8 +48,10 @@ The app never shows git words such as branch, commit, merge, pull request, stash
 
 | In the app | What happens in GitHub |
 |---|---|
-| Publish | Commits the document to the default branch, directly or through a pull request that is merged at once |
-| Update my copy | Combines the latest published version with the person's changes |
+| Save | Commits the document to the default branch, directly or through a pull request that is merged at once |
+| Update my copy | Combines the latest saved version with the person's changes |
+
+The app says "save" for everything the person does and sees. In this spec, "publish" means what Wordwell then does in GitHub, and "unpublished" text is text the app calls "not saved".
 
 ## 3. Repositories
 
@@ -94,7 +96,7 @@ GitHub permissions can change during the day. When the person taps **Edit**, **N
 Publishing writes to the default branch in one of two ways:
 
 - **Directly**, when the repository allows it.
-- **Through a pull request**, when the repository requires one but needs no approvals and no passing checks. Wordwell opens the pull request, merges it at once and deletes its branch. The person only taps **Publish**.
+- **Through a pull request**, when the repository requires one but needs no approvals and no passing checks. Wordwell opens the pull request, merges it at once and deletes its branch. The person only taps **Save**.
 
 Wordwell cannot wait for an approval or a check, so it does not work with repositories that require either, or with other rules that stop both ways. If a repository's branch protection limits who can publish, people who are not allowed to publish can read it but not edit it.
 
@@ -124,17 +126,23 @@ The person taps **Sign in with GitHub** and approves the app once. They return s
 - A link to another document in the repository opens it in the app. Other links open in a new browser tab. A link to a file the app does not show opens that file on GitHub.
 - On a phone, the tree and the document are separate screens. On a wide screen they sit side by side.
 
-### 4.3 Edit and publish a document
+### 4.3 Edit and save a document
 
 1. The person taps **Edit** and types. The app keeps a copy of the text in the browser every two seconds.
-2. **Publish** makes it the version everyone reads.
-3. **Discard** removes the changes after a confirmation.
+2. **Save** publishes it: it becomes the version everyone reads. Ctrl+S, or Command+S on a Mac, does the same. The document stays open, and the person can keep typing during and after a save.
+3. **Close** leaves the document. If there are changes that are not saved, the app asks "Do you want to save your changes?" with **Save**, **Don't save** and **Cancel**. Going to another document or to the repositories asks the same. **Save** closes the document only if saving worked. **Don't save** deletes the changes. Closing the browser tab shows the browser's own warning, which phones do not always do.
 
-Text that is not published is kept only on the person's own device. The app says so in the editor. If the person closes the app and comes back on that device, their text is still there, and the tree marks the document as having unpublished changes. Opening that document shows the published version with **Continue editing**. The repository list shows all of the person's unpublished text on the device, with **Copy text**, including text for a repository they can no longer open.
+Text that is not published is kept only on the person's own device. The app says so in the editor. It is in the browser's local storage, so it is there only in that browser. It is deleted when the person saves, chooses **Don't save** or **Delete changes**, or signs out.
+
+If saving just failed, or the person is offline, the question on closing offers **Keep for later** in place of **Save**. It closes the document and keeps the text in local storage.
+
+If the person closes the app and comes back on that device, their text is still there, and the tree marks the document **Not saved**. Opening that document shows the version everyone reads, with **Continue editing**. When the person opens Wordwell, a message at the top lists every document with changes that are not saved and when each was last changed, with **Continue editing** and **Delete changes**. It stays until they save or delete the changes, and is hidden while they edit. For a repository they can no longer open, the repository list offers **Copy text** in place of **Continue editing**.
+
+A person can go to another document while a publish is under way. It finishes in the background. If they have opened the same document again by then, what they typed since stays, and continues from the version that was just published.
 
 Text is kept separately for each person who signs in on a device, and is not shown to the others.
 
-A browser can delete what a site has stored. Safari does this when a site has not been used for a while. The app asks the browser to keep the text, and adding the app to the home screen helps. The guide tells people to publish work they want to keep.
+A browser can delete what a site has stored. Safari does this when a site has not been used for a while. The app asks the browser to keep the text, and adding the app to the home screen helps. The guide tells people to save work they want to keep.
 
 The editor has Write and Preview views, and find and replace.
 
@@ -142,19 +150,19 @@ A document that is not saved as UTF-8, the usual way of storing text, can be rea
 
 **When a publish cannot be done.** Some problems pass, such as a lost connection or GitHub not responding. For those the person sees **Try again**. Others need an owner or admin of the repository to act: new rules Wordwell cannot work with, lost write access, or an archived repository. For those the person sees:
 
-> **Your changes could not be published**
-> They are still here, and saved on this device. Send the message below to an owner or admin of this repository so they can fix it.
+> **Your changes could not be saved**
+> They are still here, on this device. Send the message below to an owner or admin of this repository so they can fix it.
 > [message] **Copy**
 
 The screen names who to contact: the account that owns a personal repository, or, for an organization's repository, the organization's owners or the repository's admins. The message is written for them. It names the repository, the document's path and the time, explains what Wordwell needs, says what they can do, and ends with GitHub's own reason. For new rules it says:
 
 ```
-Wordwell could not publish a change to <owner>/<repository>.
+Wordwell could not save a change to <owner>/<repository>.
 Document: <path>
 Time: <date and time, UTC>
 
 This repository now has rules that Wordwell cannot work with. Wordwell
-publishes changes directly, or through pull requests that need no
+saves changes directly, or through pull requests that need no
 approvals and no checks. It cannot wait for approvals or checks.
 
 To keep using Wordwell with this repository, remove the approval and
@@ -167,7 +175,7 @@ GitHub said: <GitHub's reason>
 The person's changes are safe in Wordwell on their device.
 ```
 
-For lost write access it says "This person no longer has permission to change this repository. To let them publish again, give them write access on GitHub." For an archived repository it says "This repository is archived, so nothing can be published to it. To use it again, unarchive it on GitHub." The message never contains the document's text, a token or anything else secret.
+For lost write access it says "This person no longer has permission to change this repository. To let them save again, give them write access on GitHub." For an archived repository it says "This repository is archived, so nothing can be saved to it. To use it again, unarchive it on GitHub." The message never contains the document's text, a token or anything else secret.
 
 ### 4.4 Seeing who is editing
 
@@ -185,20 +193,20 @@ The app checks for a newer published version when a person comes back to unpubli
 > Ana updated it on March 3. Your changes are safe.
 > **Update my copy** · **Not now**
 
-**Not now** leaves the person's text as it was. Publish asks again.
+**Not now** leaves the person's text as it was. Save asks again.
 
 **Update my copy** puts the person's changes into the latest version. There are two results:
 
 - **The changes are in different places.** "Your copy is up to date. Your changes don't affect anything Ana changed. Both are in your document now."
 - **Both changed the same place.** "You and Ana both changed 2 places. Choose what to keep in each one." Each place shows both versions, with **Keep mine**, **Keep Ana's** and **Keep both**.
 
-Nothing is published until the person taps Publish. The person can stop at any point and still has the text they started with.
+Nothing is published until the person taps Save. The person can stop at any point and still has the text they started with.
 
-If the document was moved, renamed or deleted in the meantime, the app says so. The person can publish their text as a new document or keep it for later.
+If the document was moved, renamed or deleted in the meantime, the app says so. The person can save their text as a new document or keep it for later.
 
 ### 4.6 Create a document
 
-The person taps **New document**, gives a title and picks a folder. The file name is made from the title and can be changed. A name that already exists in that folder is not accepted, even if it differs only in capital letters. The title becomes the document's first heading. From there it works like editing.
+The person taps **New document**, gives a title and picks a folder. The file name is made from the title and can be changed. A name that already exists in that folder is not accepted, even if it differs only in capital letters. Nor is the name of a document the person has unpublished text for on that device. The title becomes the document's first heading. From there it works like editing.
 
 ### 4.7 Rename, move and delete a document
 
@@ -357,20 +365,20 @@ Operations:
 | Access to a repository removed | "You no longer have access to this repository." It leaves the list |
 | Document no longer there, for example from an old link | "This document is no longer here. It may have been moved, renamed or deleted." The tree is updated |
 | Adding a repository | Before GitHub opens: "You need to be an owner or admin of the repository to add it." |
-| Repository cannot be used | When it is added: "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.", with a link to remove it on GitHub. It never appears in the list and cannot be opened |
+| Repository cannot be used | When it is added: "This repository cannot be used with Wordwell because it has rules that prevent saving to it. Wordwell works with repositories that allow saving directly, or through pull requests that need no approvals and no checks.", with a link to remove it on GitHub. It never appears in the list and cannot be opened |
 | Not an owner or admin, so GitHub sent a request instead | "GitHub sent your request to the organization's owners. The repository appears here after they add it." |
 | Added repositories not found | "Wordwell could not find the repositories you just added. Tap Refresh to see your list." |
 | Some repositories could not be checked or listed | "Some repositories could not be checked. Tap Refresh to try again." The rest are listed |
 | Opening a repository that could not be checked | "This repository could not be checked. Tap Refresh to try again." |
 | Read-only access | "Read-only" in the repository list and on the repository's screens. Documents open. No action that changes the repository is shown (section 3.2) |
 | Write access lost since the list was fetched | On tapping Edit or another change: "You can no longer change this repository. You can still read it." The editor does not open |
-| Offline | Publish is off, with a short note. Typing continues |
-| Publish fails for a reason that passes | A message with **Try again**. The text stays in the editor |
-| Publish refused: new rules, lost write access or archived repository | "Your changes could not be published", with a message to copy and send to an owner or admin of the repository (section 4.3). The text stays in the editor and on the device |
-| Document changed in the meantime | Section 4.5. Until that is built: "This document changed while you were editing, so nothing was published. Your changes are still here, and saved on this device.", with **Copy my text** |
+| Offline | Save is off, with a short note. Typing continues |
+| Saving fails for a reason that passes | A message with **Try again**. The text stays in the editor |
+| Saving refused: new rules, lost write access or archived repository | "Your changes could not be saved", with a message to copy and send to an owner or admin of the repository (section 4.3). The text stays in the editor and on the device |
+| Document changed in the meantime | Section 4.5. Until that is built: "This document changed while you were editing, so your changes were not saved. They are still here, on this device.", with **Copy my text** |
 | Name of a new document taken by someone else | "A document with this name is already in this folder. Choose another name.", with a way to change it and keep the text |
 | Document not saved as UTF-8 | On tapping Edit: "Wordwell can show this document but not edit it, because its text is not saved as UTF-8." |
-| The browser will not keep a copy of the text | "This browser could not keep a copy of your text. Publish it, or copy it somewhere safe, before you leave this page." |
+| The browser will not keep a copy of the text | "This browser could not keep a copy of your text. Save it, or copy it somewhere safe, before you leave this page." The question on closing says the text is lost if they don't save, and there is no **Keep for later** |
 | Repository too large to list completely | "This repository is too large to show in full" |
 | More repositories than one request can list | "You can open more repositories than Wordwell can list at once. Remove the Wordwell GitHub App from repositories you no longer use, then try again." |
 | Too many requests | "GitHub is asking us to slow down. Try again in a minute." |
@@ -425,7 +433,7 @@ After version 1.0.0:
 9. **Images.** After version 1.0. *Changed January 1, 2027.* When they are added: resized to 2,000 pixels, with a 5 MB limit, in a folder the person can choose.
 10. **Installed apps.** The desktop app is kept and brought up to date after the web app is in use. *Changed January 1, 2027.*
 11. **Publishing.** To the default branch, directly, or through a pull request that Wordwell opens and merges at once where the repository requires one. *Added December 31. Changed January 1, 2027.*
-12. **Repositories with rules that prevent publishing.** Repositories that require approvals or passing checks, or that otherwise stop both ways of publishing, are not supported. They never appear in the list and cannot be opened, even to read. Where branch protection only limits who can publish, the people it leaves out can read but not edit. The app shows the reason when the repository is added: it has rules that prevent auto-publishing. *Added December 31. Changed January 1, 2027.*
+12. **Repositories with rules that prevent publishing.** Repositories that require approvals or passing checks, or that otherwise stop both ways of publishing, are not supported. They never appear in the list and cannot be opened, even to read. Where branch protection only limits who can publish, the people it leaves out can read but not edit. The app shows the reason when the repository is added: it has rules that prevent saving to it. *Added December 31. Changed January 1, 2027.*
 13. **Repository settings file.** None. *Added December 31.*
 14. **Drafts.** None. Text that is not published stays on the person's device. *Added December 31.*
 15. **A document that changed in the meantime.** The person updates their copy and chooses only where both changed the same place. *Added December 31.*
@@ -435,3 +443,4 @@ After version 1.0.0:
 19. **When a publish cannot be done.** The text is kept, and the person gets a message to copy and send to an owner or admin of the repository, saying what Wordwell needs and what they can do. *Added January 1, 2027.*
 20. **Read-only access.** The app knows each person's permissions. A repository they cannot publish to is marked "Read-only" in the list and on its screens, which offer no way to change it. The app checks again with GitHub when they start a change. *Added January 1, 2027.*
 21. **Markdown file endings.** Every ending GitHub treats as markdown is shown and opened. New documents are named with `.md`. *Added January 1, 2027.*
+22. **Saving.** The app works like a word processor. The person saves with a button or the keyboard, and saving publishes at once. Nothing is published by itself while they type. Closing a document with changes asks whether to save them. A copy is kept in local storage for when saving fails, or the tab closes or crashes. The app says "save" and not "publish". *Added January 1, 2027.*

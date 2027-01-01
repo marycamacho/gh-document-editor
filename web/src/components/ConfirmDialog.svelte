@@ -4,6 +4,7 @@
   let {
     title,
     confirm,
+    primary = null,
     onconfirm,
     onclose,
     children,
@@ -11,6 +12,8 @@
     title: string;
     /** Says what happens, for example "Discard changes". */
     confirm: string;
+    /** A safer choice, shown first. The dialog stays open while it is `busy`. */
+    primary?: { label: string; busy: boolean; choose: () => void } | null;
     onconfirm: () => void;
     onclose: () => void;
     children: Snippet;
@@ -29,8 +32,18 @@
   <h2 id="confirm-title">{title}</h2>
   {@render children()}
   <div class="actions">
+    {#if primary}
+      <button class="button" type="button" disabled={primary.busy} onclick={primary.choose}
+        >{primary.label}</button
+      >
+      <button class="button danger" type="button" disabled={primary.busy} onclick={accept}
+        >{confirm}</button
+      >
+    {/if}
     <button class="button secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
-    <button class="button danger" type="button" onclick={accept}>{confirm}</button>
+    {#if !primary}
+      <button class="button danger" type="button" onclick={accept}>{confirm}</button>
+    {/if}
   </div>
 </dialog>
 

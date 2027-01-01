@@ -37,7 +37,7 @@
             href={routeTo(repository, node.path)}
             aria-current={node.path === path ? "page" : undefined}
             ><span>{node.name}</span>
-            {#if unpublished.has(node.path)}<span class="badge">Unpublished changes</span>{/if}</a
+            {#if unpublished.has(node.path)}<span class="badge">Not saved</span>{/if}</a
           >
         {:else if filtering}
           <span class="row folder open">{node.name}</span>
