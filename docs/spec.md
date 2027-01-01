@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting and sign-in are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in and the repository list are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -220,6 +220,8 @@ When a document or folder is renamed or moved, the app updates:
 - links and images inside the moved documents
 - links to them in other documents
 
+An image here is the markdown that points to an image file in the repository. Showing images in documents comes after version 1.0 (section 4.10).
+
 It changes only the link address, and only when the address points to a file that exists in the repository. Links it cannot work out are left alone and listed for the person. The move and the link updates are published together as one change.
 
 Unpublished text on someone's device is not changed.
@@ -379,21 +381,21 @@ The web app comes first. Installed apps are planned after it, and should share i
 Done:
 
 - [#1](https://github.com/marycamacho/gh-document-editor/issues/1) Service base: hosting, sign-in and automated checks
+- [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Repository list and adding a repository
 
 First, so that people can start using it:
 
-1. [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Repository list and adding a repository
-2. [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
-3. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
-4. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
-5. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Installable app and user guide
-6. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+1. [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
+2. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
+3. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
+4. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Installable app and user guide
+5. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
 
 Then, to complete version 1.0.0:
 
-7. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
-8. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
-9. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+6. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
+7. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
+8. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
 
@@ -417,11 +419,11 @@ Any time after #9:
 10. **Installed apps.** The desktop app is kept and brought up to date after the web app is in use. *Changed January 1, 2027.*
 11. **Publishing.** To the default branch, directly, or through a pull request that Wordwell opens and merges at once where the repository requires one. *Added December 31. Changed January 1, 2027.*
 12. **Repositories with rules that prevent publishing.** Repositories that require approvals or passing checks, or that otherwise stop both ways of publishing, are not supported. They never appear in the list and cannot be opened, even to read. Where branch protection only limits who can publish, the people it leaves out can read but not edit. The app shows the reason when the repository is added: it has rules that prevent auto-publishing. *Added December 31. Changed January 1, 2027.*
-18. **Adding a repository.** Owners and admins of a repository can add it, as GitHub allows. It starts in Wordwell, which says an owner or admin is needed and opens GitHub. GitHub sends the person back, and Wordwell checks the rules then. *Added January 1, 2027.*
-19. **When a publish cannot be done.** The text is kept, and the person gets a message to copy and send to an owner or admin of the repository, saying what Wordwell needs and what they can do. *Added January 1, 2027.*
-20. **Read-only access.** The app knows each person's permissions. A repository they cannot publish to is marked "Read-only" in the list and on its screens, which offer no way to change it. The app checks again with GitHub when they start a change. *Added January 1, 2027.*
 13. **Repository settings file.** None. *Added December 31.*
 14. **Drafts.** None. Text that is not published stays on the person's device. *Added December 31.*
 15. **A document that changed in the meantime.** The person updates their copy and chooses only where both changed the same place. *Added December 31.*
 16. **Diagrams.** Mermaid diagrams show in documents from the first release. *Added January 1, 2027.*
 17. **The word for a repository.** The app says "repository", as GitHub does. It no longer calls them libraries. It is the only git word the app uses: branch, commit, merge, pull request and the others stay out (section 2). The message for a repository that cannot be used (section 8) also says "pull requests", because the owner or admin reading it needs to know which rule to change. *Added January 1, 2027.*
+18. **Adding a repository.** Owners and admins of a repository can add it, as GitHub allows. It starts in Wordwell, which says an owner or admin is needed and opens GitHub. GitHub sends the person back, and Wordwell checks the rules then. *Added January 1, 2027.*
+19. **When a publish cannot be done.** The text is kept, and the person gets a message to copy and send to an owner or admin of the repository, saying what Wordwell needs and what they can do. *Added January 1, 2027.*
+20. **Read-only access.** The app knows each person's permissions. A repository they cannot publish to is marked "Read-only" in the list and on its screens, which offer no way to change it. The app checks again with GitHub when they start a change. *Added January 1, 2027.*
