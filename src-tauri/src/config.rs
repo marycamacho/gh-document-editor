@@ -1,17 +1,9 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-/// Baked-in defaults: the libraries this app exists to edit. The GitHub App
-/// ("Cirdia Docs Editor") is installed on exactly these repos, so they are a
-/// fact about the product, not per-user configuration — a fresh install works
-/// with no .env at all (config-as-code). A .env or process env var overrides
-/// them for dev or unusual setups.
-const DEFAULTS: [(&str, &str); 4] = [
-    ("REPO_OWNER", "cirdia-wellness"),
-    ("REPO_NAME", "cirdia-documentation"),
-    ("DEFAULT_BRANCH", "main"),
-    ("REPOS", "marycamacho/writing"),
-];
+/// Built-in defaults. The library itself (REPO_OWNER, REPO_NAME) comes from a
+/// .env or process env var; see .env.example.
+const DEFAULTS: [(&str, &str); 1] = [("DEFAULT_BRANCH", "main")];
 
 /// The configuration keys the app understands. Only these are read from the
 /// environment and .env — nothing else leaks into the webview.
@@ -120,9 +112,9 @@ mod tests {
 
     #[test]
     fn parses_plain_pairs() {
-        let map = parse_env("REPO_OWNER=cirdia-wellness\nREPO_NAME=cirdia-documentation\n");
-        assert_eq!(map["REPO_OWNER"], "cirdia-wellness");
-        assert_eq!(map["REPO_NAME"], "cirdia-documentation");
+        let map = parse_env("REPO_OWNER=example-org\nREPO_NAME=handbook\n");
+        assert_eq!(map["REPO_OWNER"], "example-org");
+        assert_eq!(map["REPO_NAME"], "handbook");
     }
 
     #[test]
@@ -134,9 +126,9 @@ mod tests {
 
     #[test]
     fn trims_whitespace_and_strips_quotes() {
-        let map = parse_env("  DISPLAY_NAME =  \"Ana Maria\" \nREPO_OWNER='cirdia-wellness'\n");
+        let map = parse_env("  DISPLAY_NAME =  \"Ana Maria\" \nREPO_OWNER='example-org'\n");
         assert_eq!(map["DISPLAY_NAME"], "Ana Maria");
-        assert_eq!(map["REPO_OWNER"], "cirdia-wellness");
+        assert_eq!(map["REPO_OWNER"], "example-org");
     }
 
     #[test]

@@ -10,8 +10,8 @@ This repository holds two things:
 
 ## Web service
 
-A Cloudflare Worker in `service/`, with its settings in `wrangler.jsonc`. It handles sign-in and
-serves the page in `web/`, which is a placeholder for now.
+A Cloudflare Worker in `service/`, with its settings in `wrangler.jsonc`. It handles sign-in and the
+repository list, and serves the page in `web/`, which is a placeholder for now.
 
 | Piece | Where |
 |---|---|
@@ -19,6 +19,8 @@ serves the page in `web/`, which is a placeholder for now.
 | Sign-in and sign-out | `service/src/sign-in-routes.ts` |
 | Calls to GitHub's sign-in endpoints | `service/src/github-auth.ts` |
 | Signed-in sessions and token renewal | `service/src/session.ts` |
+| Calls to GitHub's API, within the free plan's request limit | `service/src/github-api.ts` |
+| Repository list, rules check, and the shared check every repository route uses | `service/src/repositories.ts` |
 | Page security headers | `web/_headers` |
 
 ```bash
@@ -28,6 +30,21 @@ npm run service:test     # tests, with GitHub mocked
 npm run lint
 npm run service:dev      # http://localhost:8787, needs .dev.vars (see docs/deployment.md)
 ```
+
+### Adding a repository
+
+An owner or admin of a repository adds it from Wordwell:
+
+1. **Add a repository** says that an owner or admin is needed and opens GitHub's page for the Wordwell GitHub
+   App.
+2. On GitHub, they choose the repository and confirm. GitHub lets only owners and admins do this.
+3. GitHub sends them back to Wordwell (the App's Setup URL). Wordwell checks each repository's rules
+   and reports what was added. A repository whose rules block publishing is not added, and they
+   get a link to remove the App from it.
+
+Wordwell checks after GitHub, not before, because it cannot see a private repository until the App
+is installed on it. Everyone who can open an added repository on GitHub then sees it in Wordwell.
+Details are in [docs/spec.md](docs/spec.md) section 3.
 
 The checks run on every pull request, and on every push to `dev` and `main`
 ([.github/workflows/checks.yml](.github/workflows/checks.yml)).
@@ -60,13 +77,12 @@ Prereqs: Node 20+, Rust stable, and on macOS the Xcode command line tools.
 
 ```bash
 npm install
-npm run tauri:dev            # uses .env, or the built-in default library
+npm run tauri:dev            # opens the library set in .env
 ```
 
 On first launch the app shows "Sign in with GitHub": a short code, approved once in the browser.
-The team's libraries are baked in (`src-tauri/src/config.rs` `DEFAULTS`) — no configuration
-needed. An optional `.env` (repo root in dev; see `.env.example`) overrides the defaults: point
-at other repos, bypass sign-in with a `GITHUB_TOKEN`, or test another `GITHUB_APP_CLIENT_ID`.
+The library to open is set in a `.env` file (repo root in dev; see `.env.example`). The same file
+can bypass sign-in with a `GITHUB_TOKEN`, or test another `GITHUB_APP_CLIENT_ID`.
 
 ### Develop
 

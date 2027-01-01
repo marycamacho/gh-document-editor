@@ -22,8 +22,6 @@
     "preflight": "node scripts/preflight.mjs",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
-    "tauri:dev:docs": "REPO_OWNER=cirdia-wellness REPO_NAME=cirdia-documentation DEFAULT_BRANCH=main tauri dev",
-    "tauri:dev:writing": "REPO_OWNER=marycamacho REPO_NAME=writing DEFAULT_BRANCH=main tauri dev",
     "tauri:build": "tauri build"
   },
   "dependencies": {

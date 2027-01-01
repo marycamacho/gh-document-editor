@@ -12,6 +12,34 @@
       <h1>Wordwell</h1>
       <p id="status" role="status">Loading…</p>
       <a id="sign-in" class="button" href="/auth/sign-in" hidden>Sign in with GitHub</a>
+      <section id="added" aria-labelledby="added-heading" hidden>
+        <h2 id="added-heading">Adding repositories</h2>
+        <p id="added-status" role="status"></p>
+        <ul id="added-list"></ul>
+      </section>
+      <section id="repositories" aria-labelledby="repositories-heading" hidden>
+        <h2 id="repositories-heading">Your repositories</h2>
+        <p id="repositories-status" role="status"></p>
+        <ul id="repository-list"></ul>
+        <p id="no-repositories" hidden>
+          You have no repositories in Wordwell yet. A repository appears here once an owner or admin
+          adds it, for everyone who can open it on GitHub.
+        </p>
+        <div class="actions">
+          <button id="add" class="button" type="button">Add a repository</button>
+          <button id="refresh" class="button secondary" type="button">Refresh</button>
+        </div>
+        <div id="add-step" hidden>
+          <p>You need to be an owner or admin of the repository to add it.</p>
+          <p>
+            GitHub opens next. Choose the repository there and confirm. GitHub then brings you back
+            here.
+          </p>
+          <a class="button" href="https://github.com/apps/wordwell-page/installations/new"
+            >Continue to GitHub</a
+          >
+        </div>
+      </section>
       <button id="sign-out" class="button" type="button" hidden>Sign out</button>
     </main>
   </body>

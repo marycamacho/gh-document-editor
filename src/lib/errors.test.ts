@@ -11,7 +11,7 @@ describe("toFriendlyError", () => {
   it("maps 404 to the no-access message", () => {
     const e = toFriendlyError({ status: 404, message: "Not Found" });
     expect(e.kind).toBe("no-access");
-    expect(e.message).toMatch(/Ask Mary/);
+    expect(e.message).toMatch(/check that you have access/);
   });
 
   it("maps 409 and 422 to conflict", () => {

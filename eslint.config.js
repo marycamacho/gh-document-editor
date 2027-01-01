@@ -25,6 +25,7 @@ export default defineConfig(
         fetch: "readonly",
         history: "readonly",
         location: "readonly",
+        sessionStorage: "readonly",
         URLSearchParams: "readonly",
       },
     },

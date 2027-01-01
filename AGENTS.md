@@ -181,6 +181,15 @@ what would be lost. Never force it.
   unless the owner directs it.
 - **Stop at the end of each ticket.** Give a commit message and a summary: what is complete, what was
   tested, and what could not be verified. Wait before starting the next ticket.
+- **The owner's sequence for each ticket:**
+  1. The developing agent finishes the ticket. The owner commits.
+  2. Before pushing, the owner has a reviewing agent of their choice review the branch.
+  3. The owner brings the findings back to the developing agent, which fixes them. The owner makes
+     another commit, and the reviewing agent confirms the fixes.
+  4. The owner pushes, then does any configuration and testing the change needs.
+- **The developing agent does not run the review** or offer to. That is the reviewing agent's job.
+- **List configuration only when the change adds it.** Do not list settings that are already in place
+  as things to do. If you cannot tell whether a setting is done, ask once.
 - **Write the pull request title and message** when the branch's last ticket is done. Say what
   changed, why, what to test, and what it depends on.
 
@@ -196,7 +205,8 @@ what would be lost. Never force it.
 
 ## Reviews
 
-Review once a branch's tickets are done and tested, before it merges. Every review includes a
+The owner starts the review with a reviewing agent, after committing and before pushing (see
+"Commits and pull requests"). Every review includes a
 security and privacy pass. One reviewer is enough for a simple change. Complex work can use several.
 Make the case to the owner before using more than six.
 
