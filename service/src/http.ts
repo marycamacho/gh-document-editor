@@ -1,5 +1,5 @@
 /** Response and cookie helpers shared by every route. */
-import type { ProblemAnswer, ProblemCode } from "../../shared/api";
+import type { ProblemAnswer, ProblemCode, Refusal } from "../../shared/api";
 import { SESSION_LIFETIME_MS } from "./session";
 import { ATTEMPT_LIFETIME_MS } from "./sign-in-attempt";
 
@@ -62,12 +62,23 @@ const PROBLEMS: Record<ProblemCode, readonly [status: number, message: string]> 
     "This document is no longer here. It may have been moved, renamed or deleted.",
   ],
   path_not_allowed: [400, "Wordwell cannot open this file. It opens markdown documents only."],
+  text_not_readable: [400, "Wordwell could not read this text, so nothing was published."],
+  document_changed: [
+    409,
+    "This document changed while you were editing, so nothing was published. Your changes are still here, and saved on this device.",
+  ],
+  document_moved: [
+    409,
+    "This document was moved, renamed or deleted while you were editing, so nothing was published. Your changes are still here, and saved on this device.",
+  ],
+  name_taken: [409, "A document with this name is already in this folder. Choose another name."],
+  publish_refused: [409, "Your changes could not be published."],
   unexpected: [500, "Something went wrong on our side. Try again in a minute."],
 };
 
-export function problem(code: ProblemCode): Response {
+export function problem(code: ProblemCode, refusal?: Refusal): Response {
   const [status, message] = PROBLEMS[code];
-  return Response.json({ error: code, message } satisfies ProblemAnswer, { status });
+  return Response.json({ error: code, message, refusal } satisfies ProblemAnswer, { status });
 }
 
 export function redirect(location: string): Response {

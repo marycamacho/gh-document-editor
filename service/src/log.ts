@@ -8,6 +8,8 @@ export type LogEvent =
   | "github_rate_limited"
   | "github_sign_in_refused"
   | "github_token_does_not_expire"
+  | "publish_refused"
+  | "temporary_branch_left"
   | "repository_list_too_large"
   | "session_unreadable"
   | "unexpected_error";

@@ -9,6 +9,7 @@
     path,
     openFolders,
     filtering,
+    unpublished,
   }: {
     nodes: TreeNode[];
     repository: string;
@@ -17,6 +18,8 @@
     openFolders: SvelteSet<string>;
     /** While filtering, every folder is open so its matches show. */
     filtering: boolean;
+    /** Documents with unpublished changes on this device. */
+    unpublished: ReadonlySet<string>;
   } = $props();
 
   function toggle(folder: string) {
@@ -32,7 +35,9 @@
           <a
             class="row"
             href={routeTo(repository, node.path)}
-            aria-current={node.path === path ? "page" : undefined}>{node.name}</a
+            aria-current={node.path === path ? "page" : undefined}
+            ><span>{node.name}</span>
+            {#if unpublished.has(node.path)}<span class="badge">Unpublished changes</span>{/if}</a
           >
         {:else if filtering}
           <span class="row folder open">{node.name}</span>
@@ -68,7 +73,9 @@
 
   .row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    gap: 0 0.5rem;
     box-sizing: border-box;
     width: 100%;
     min-height: 44px;
@@ -102,7 +109,7 @@
 
   .folder::before {
     content: "▸" / "";
-    width: 1rem;
+    width: 0.5rem;
     flex-shrink: 0;
   }
 

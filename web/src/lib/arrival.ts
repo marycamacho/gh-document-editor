@@ -15,6 +15,20 @@ export interface Arrival {
   requested: boolean;
 }
 
+const PLACE_KEY = "wordwell-place";
+
+/** Signing in goes through GitHub and back, which loses the part of the address after "#". */
+export function rememberPlace(): void {
+  if (location.hash) sessionStorage.setItem(PLACE_KEY, location.hash);
+}
+
+/** Where the person was before they had to sign in, once. */
+export function takePlace(): string | null {
+  const place = sessionStorage.getItem(PLACE_KEY);
+  sessionStorage.removeItem(PLACE_KEY);
+  return place;
+}
+
 /** Reads and clears what GitHub put in the address. */
 export function takeArrival(): Arrival {
   const params = new URLSearchParams(location.search);

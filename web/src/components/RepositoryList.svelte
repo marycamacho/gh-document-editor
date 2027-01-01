@@ -2,17 +2,22 @@
   import { onMount } from "svelte";
   import type { AddedAnswer, RepositoriesAnswer, RepositoryView } from "../../../shared/api";
   import * as api from "../lib/api";
+  import type { Draft, Drafts } from "../lib/drafts";
   import { routeTo } from "../lib/route";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
+  import CopyButton from "./CopyButton.svelte";
 
   let {
     name,
     notice,
+    drafts,
     installationId,
     onreported,
     onsignedout,
   }: {
     name: string;
     notice: string;
+    drafts: Drafts;
     /** Set when GitHub just sent the person back after they changed this installation. */
     installationId: string | null;
     onreported: () => void;
@@ -30,6 +35,14 @@
   let report = $state<AddedAnswer | null>(null);
   let reporting = $state(false);
   let adding = $state(false);
+
+  /** Unpublished text on this device, also for repositories that cannot be opened now. */
+  // svelte-ignore state_referenced_locally: the person does not change while this screen is open
+  const unpublished: Draft[] = drafts.all();
+  let confirmingSignOut = $state(false);
+
+  const canOpen = (repository: string) =>
+    answer?.repositories.some((r) => fullName(r).toLowerCase() === repository.toLowerCase());
 
   const fullName = (r: { owner: string; name: string }) => `${r.owner}/${r.name}`;
   const reportText = $derived.by(() => {
@@ -62,6 +75,7 @@
   const signOut = () =>
     attempt(async () => {
       await api.signOut();
+      for (const { repository, path } of unpublished) drafts.remove(repository, path);
       onsignedout("You are signed out.");
     });
 
@@ -103,6 +117,27 @@
                 >Remove Wordwell from it on GitHub</a
               >
             </p>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if unpublished.length}
+    <section aria-labelledby="unpublished-heading">
+      <h2 id="unpublished-heading">Unpublished changes on this device</h2>
+      <ul>
+        {#each unpublished as draft (`${draft.repository}/${draft.path}`)}
+          <li class="draft">
+            <span>
+              {#if canOpen(draft.repository)}
+                <a href={routeTo(draft.repository, draft.path)}>{draft.path}</a>
+              {:else}
+                {draft.path}
+              {/if}
+              <br /><span class="in-repository">{draft.repository}</span>
+            </span>
+            <CopyButton text={() => draft.text} label="Copy text" />
           </li>
         {/each}
       </ul>
@@ -154,9 +189,22 @@
     </div>
   </section>
 
-  <button class="button secondary" type="button" disabled={loading} onclick={signOut}
-    >Sign out</button
+  <button class="button secondary" type="button" disabled={loading} onclick={() =>
+      unpublished.length ? (confirmingSignOut = true) : signOut()}>Sign out</button
   >
+  {#if confirmingSignOut}
+    <ConfirmDialog
+      title="Sign out and delete unpublished changes?"
+      confirm="Sign out and delete"
+      onconfirm={signOut}
+      onclose={() => (confirmingSignOut = false)}
+    >
+      <p>
+        You have unpublished changes that are only on this device. Signing out deletes them. To keep
+        them, publish them first.
+      </p>
+    </ConfirmDialog>
+  {/if}
 </main>
 
 <style>
@@ -182,6 +230,20 @@
     color: var(--text-muted);
   }
 
+  .draft {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.5rem;
+    overflow-wrap: anywhere;
+  }
+
+  .in-repository {
+    color: var(--text-muted);
+  }
+
   .repository {
     display: flex;
     align-items: center;
@@ -200,12 +262,5 @@
   .repository-name {
     font-weight: 600;
     overflow-wrap: anywhere;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-    margin: 1rem 0;
   }
 </style>

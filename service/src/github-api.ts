@@ -18,6 +18,7 @@ export const REQUEST_BUDGET = 40;
  * `signed_out`: GitHub no longer accepts the token.
  * `gone`: 404. The repository does not exist, or this person can no longer open it.
  * `conflict`: 409. For a list of files, the repository is empty.
+ * `refused`: 405 or 422. GitHub understood the request and will not do it.
  * `plan_required`: 403 because the feature needs a paid GitHub plan, for example
  *   rulesets on a private repository of a free account.
  * `forbidden`: any other 403. Says nothing about whether the repository exists.
@@ -29,12 +30,15 @@ export type ApiProblem =
   | "signed_out"
   | "gone"
   | "conflict"
+  | "refused"
   | "plan_required"
   | "forbidden"
   | "rate_limited"
   | "over_budget"
   | "unavailable";
-export type ApiResult<T> = { ok: true; value: T } | { ok: false; reason: ApiProblem };
+/** `message` is GitHub's own explanation. It is never logged. */
+export type ApiFailure = { ok: false; reason: ApiProblem; message?: string };
+export type ApiResult<T> = { ok: true; value: T } | ApiFailure;
 
 const JSON_FORMAT = "application/vnd.github+json";
 /** A file exactly as it is stored. The default format has no content for files over 1 MB. */
@@ -63,15 +67,15 @@ async function errorMessage(response: Response): Promise<string> {
 const outOfRequests = (response: Response) =>
   response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after");
 
-async function problemFor(response: Response): Promise<ApiProblem> {
+function reasonFor(response: Response, message: string): ApiProblem {
   if (response.status === 401) return "signed_out";
   if (response.status === 429) return "rate_limited";
   if (response.status === 404) return "gone";
   if (response.status === 409) return "conflict";
+  if (response.status === 405 || response.status === 422) return "refused";
   if (response.status !== 403) return "unavailable";
   if (outOfRequests(response)) return "rate_limited";
   // A secondary rate limit can come without either header.
-  const message = await errorMessage(response);
   if (/rate limit/i.test(message)) return "rate_limited";
   if (/upgrade to github pro|make this repository public/i.test(message)) return "plan_required";
   return "forbidden";
@@ -113,6 +117,11 @@ export class GitHubApi {
     return isFile ? { ok: true, value: result.value.body } : { ok: false, reason: "gone" };
   }
 
+  /** A change. GitHub answers some of them with nothing, and then `value` is undefined. */
+  change<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown) {
+    return this.call<T>(path, { method, body: body === undefined ? null : JSON.stringify(body) });
+  }
+
   /** GitHub's GraphQL API. Errors in the answer count as no usable answer. */
   async graphql<T>(query: string, variables: Record<string, string>): Promise<ApiResult<T>> {
     const result = await this.call<{ data?: T; errors?: { type?: string }[] }>("/graphql", {
@@ -146,7 +155,8 @@ export class GitHubApi {
     });
     if (!result.ok) return result;
     try {
-      return { ok: true, value: (await result.value.json()) as T };
+      const value: unknown = result.value.status === 204 ? undefined : await result.value.json();
+      return { ok: true, value: value as T };
     } catch {
       log("github_unreachable", { status: result.value.status });
       return { ok: false, reason: "unavailable" };
@@ -165,14 +175,15 @@ export class GitHubApi {
     }
     this.lastOutOfRequests = outOfRequests(response);
     if (!response.ok) {
-      const reason = await problemFor(response);
-      // Something missing or empty is an ordinary answer, not trouble with GitHub.
-      if (reason !== "gone" && reason !== "conflict") {
+      const message = await errorMessage(response);
+      const reason = reasonFor(response, message);
+      // Something missing, empty or refused is an ordinary answer, not trouble with GitHub.
+      if (reason !== "gone" && reason !== "conflict" && reason !== "refused") {
         log(reason === "rate_limited" ? "github_rate_limited" : "github_unreachable", {
           status: response.status,
         });
       }
-      return { ok: false, reason };
+      return { ok: false, reason, message };
     }
     return { ok: true, value: response };
   }

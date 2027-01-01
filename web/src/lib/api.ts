@@ -1,8 +1,11 @@
 /** Every request the web app makes. All of them go to the app's own service. */
 import type {
   AddedAnswer,
+  CanPublishAnswer,
   ProblemAnswer,
   ProblemCode,
+  PublishAnswer,
+  Refusal,
   RepositoriesAnswer,
   SessionAnswer,
   TreeAnswer,
@@ -13,6 +16,8 @@ export class Problem extends Error {
   constructor(
     message: string,
     readonly code: ProblemCode | "no_connection" = "unexpected",
+    /** Set when only an owner or admin of the repository can solve it. */
+    readonly refusal?: Refusal,
   ) {
     super(message);
   }
@@ -21,7 +26,8 @@ export class Problem extends Error {
 const noConnection = () =>
   new Problem("Cannot connect. Check your internet connection and try again.", "no_connection");
 
-const CHANGE: RequestInit = { method: "POST", headers: { "X-Wordwell": "1" } };
+const APP_HEADER = { "X-Wordwell": "1" };
+const CHANGE: RequestInit = { method: "POST", headers: APP_HEADER };
 
 async function send(path: string, init?: RequestInit): Promise<Response> {
   let response: Response;
@@ -38,7 +44,7 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
     // Not from our service, for example an error page from the host.
     throw new Problem("Something went wrong on our side. Try again in a minute.");
   }
-  throw new Problem(answer.message, answer.error);
+  throw new Problem(answer.message, answer.error, answer.refusal);
 }
 
 /** The whole answer. The connection can also drop while it is arriving. */
@@ -88,7 +94,19 @@ export const getAdded = (installationId: string) =>
 
 export const getTree = (repository: string) => ask<TreeAnswer>(`/api/tree?${query({ repository })}`);
 
+/** The document's content, byte for byte. */
 export const getDocument = async (repository: string, path: string) =>
-  receive(await send(`/api/document?${query({ repository, path })}`), (response) =>
-    response.text(),
+  receive(
+    await send(`/api/document?${query({ repository, path })}`),
+    async (response) => new Uint8Array(await response.arrayBuffer()),
+  );
+
+export const canPublish = async (repository: string) =>
+  (await ask<CanPublishAnswer>(`/api/can-publish?${query({ repository })}`)).canPublish;
+
+/** `base`: the version the edit started from, or null for a new document. */
+export const publish = (repository: string, path: string, text: string, base: string | null) =>
+  ask<PublishAnswer>(
+    `/api/document?${query({ repository, path, ...(base === null ? {} : { base }) })}`,
+    { method: "PUT", headers: APP_HEADER, body: text },
   );

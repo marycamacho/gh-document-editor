@@ -1,19 +1,34 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import * as api from "../lib/api";
+  import CopyButton from "./CopyButton.svelte";
   import { drawDiagrams } from "../lib/diagrams";
+  import type { Draft } from "../lib/drafts";
   import { findAnchor, renderDocument } from "../lib/render";
 
   let {
     repository,
     path,
     anchor,
+    content,
+    draft,
+    canEdit,
+    opening,
     handled,
+    onedit,
     onmissing,
   }: {
     repository: string;
     path: string;
     anchor: string | null;
+    /** The content, when it is already known because it was just published. */
+    content: Uint8Array | null;
+    /** This person's unpublished text for it, if there is any on this device. */
+    draft: Draft | null;
+    canEdit: boolean;
+    /** The editor is being opened. */
+    opening: boolean;
+    onedit: () => void;
     /** Deals with a problem that is about more than this document, and says whether it did. */
     handled: (error: api.Problem) => boolean;
     /** The document is not in the repository any more. */
@@ -40,8 +55,15 @@
     // So that a keyboard or screen reader carries on from the document.
     heading.focus({ preventScroll: true });
     const source = { repository, path };
+    if (draft?.base === null && !content) {
+      // Never published, so there is nothing to read yet.
+      loading = false;
+      return;
+    }
     try {
-      const markdown = await api.getDocument(repository, path);
+      const markdown = new TextDecoder().decode(
+        content ?? (await api.getDocument(repository, path)),
+      );
       if (turn !== latest) return;
       body.append(renderDocument(markdown, source));
       loading = false;
@@ -78,6 +100,23 @@
 
 <article aria-labelledby="document-path">
   <p id="document-path" tabindex="-1" bind:this={heading}>{path}</p>
+  {#if draft}
+    <div class="notice">
+      <p>You have unpublished changes to this document. They are only on this device.</p>
+      <div class="actions">
+        {#if canEdit}
+          <button class="button" type="button" disabled={opening} onclick={onedit}
+            >{opening ? "Opening…" : "Continue editing"}</button
+          >
+        {/if}
+        <CopyButton text={() => draft.text} label="Copy text" />
+      </div>
+    </div>
+  {:else if canEdit && !loading && !problem}
+    <button class="button" type="button" disabled={opening} onclick={onedit}
+      >{opening ? "Opening…" : "Edit"}</button
+    >
+  {/if}
   {#if loading}
     <p role="status">Loading…</p>
   {:else if problem}

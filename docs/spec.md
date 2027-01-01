@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, and browsing and reading are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, and editing and publishing are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -16,7 +16,7 @@ Many teams keep their documents in GitHub repositories because some of the team 
 2. Edit documents.
 3. Add a document when something is missing.
 
-These come first. Organizing documents and folders, and updating links (sections 4.7 to 4.9), are built after people are using the first three. Images come after version 1.0 (section 4.10).
+These come first. Organizing documents and folders, and updating links (sections 4.7 to 4.9), are built after them. Images come after version 1.0 (section 4.10).
 
 Wordwell works on phones, tablets and computers from one address, `wordwell.page`. It can be added to a phone home screen or installed on a computer from the browser.
 
@@ -130,11 +130,15 @@ The person taps **Sign in with GitHub** and approves the app once. They return s
 2. **Publish** makes it the version everyone reads.
 3. **Discard** removes the changes after a confirmation.
 
-Text that is not published is kept only on the person's own device. The app says so in the editor. If the person closes the app and comes back on that device, their text is still there, and the tree marks the document as having unpublished changes.
+Text that is not published is kept only on the person's own device. The app says so in the editor. If the person closes the app and comes back on that device, their text is still there, and the tree marks the document as having unpublished changes. Opening that document shows the published version with **Continue editing**. The repository list shows all of the person's unpublished text on the device, with **Copy text**, including text for a repository they can no longer open.
+
+Text is kept separately for each person who signs in on a device, and is not shown to the others.
 
 A browser can delete what a site has stored. Safari does this when a site has not been used for a while. The app asks the browser to keep the text, and adding the app to the home screen helps. The guide tells people to publish work they want to keep.
 
 The editor has Write and Preview views, and find and replace.
+
+A document that is not saved as UTF-8, the usual way of storing text, can be read but not edited. Publishing it would damage it.
 
 **When a publish cannot be done.** Some problems pass, such as a lost connection or GitHub not responding. For those the person sees **Try again**. Others need an owner or admin of the repository to act: new rules Wordwell cannot work with, lost write access, or an archived repository. For those the person sees:
 
@@ -194,7 +198,7 @@ If the document was moved, renamed or deleted in the meantime, the app says so. 
 
 ### 4.6 Create a document
 
-The person taps **New document**, gives a title and picks a folder. The file name is made from the title and can be changed. A name that already exists in that folder is not accepted. From there it works like editing.
+The person taps **New document**, gives a title and picks a folder. The file name is made from the title and can be changed. A name that already exists in that folder is not accepted, even if it differs only in capital letters. The title becomes the document's first heading. From there it works like editing.
 
 ### 4.7 Rename, move and delete a document
 
@@ -251,7 +255,7 @@ Browser                               Service                      GitHub
 
 ### 5.1 Web app
 
-- Svelte 5, TypeScript and CodeMirror 6, reusing code from version 0.1 where it fits.
+- Svelte 5, TypeScript and CodeMirror 6, reusing code from version 0.1 where it fits. The editor loads when a person first edits. It is in a shadow root, where the content security policy allows its styles.
 - `marked` and DOMPurify render documents. Mermaid draws diagrams in the browser, and loads only when a document has one. Its license (MIT) and the notices for the code it includes are shipped with the app.
 - A web app manifest and icons make it installable.
 
@@ -282,16 +286,20 @@ It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 out
 | Adding a repository | The browser opens `https://github.com/apps/wordwell-page/installations/new`. GitHub sends the person back to the Setup URL |
 | Repository list | `GET /user/installations`, then `GET /user/installations/{id}/repositories`. Rules checks that do not fit in one request continue in the next |
 | Rules check | `GET /repos/{o}/{r}/rules/branches/{branch}` for rulesets, and `refUpdateRule` in GraphQL for older branch protection. A 403 asking for a paid plan means no rulesets |
-| Check that the person can still publish, when they start a change | `GET /repos/{o}/{r}` for `permissions.push` and `archived`, and `refUpdateRule` in GraphQL for `viewerCanPush`, so branch protection that now leaves them out is caught too |
+| Check that the person can still publish, when they start a change | `GET /repos/{o}/{r}` for `permissions.push` and `archived`, and `refUpdateRule` in GraphQL for `viewerCanPush`, so branch protection that now leaves them out is caught too. The rules check also runs again |
+| The latest version, before a publish | One GraphQL query: the branch's last commit, what is in the document's folder, and the merge methods the repository allows |
 | Tree | `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1` |
 | Read a document | `GET /repos/{o}/{r}/contents/{path}` in the raw format. The default format has no content for files over 1 MB |
 | Tell a missing document from lost access | `GET /repos/{o}/{r}`, when GitHub answers 404 for the tree or a document. If the default branch has changed, the person is asked to tap Refresh |
 | Check for a newer version | `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
 | Get the version an edit started from | `GET /repos/{o}/{r}/git/blobs/{sha}` |
 | Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action |
+| Publish the first document in an empty repository | `PUT /repos/{o}/{r}/contents/{path}`. The other calls need a branch that exists |
 | Publish through a pull request | The same commit, then `POST /git/refs` for a temporary branch, `POST /pulls`, `PUT /pulls/{n}/merge` with a merge method the repository allows, and `DELETE /git/refs/heads/{temporary}`. If the merge is refused, the pull request is closed and the branch deleted |
 
-GitHub refuses the last step of a publish if the default branch has changed since the app looked. This applies to the merge too. The app then starts again from the latest version. If the document itself changed, section 4.5 applies.
+GitHub refuses the last step of a publish if the default branch has changed since the app looked. A merge is different: GitHub combines the two versions without asking. So the service looks at the branch again just before it merges. Another publish in the instant between the two could still be combined. When the branch has changed, the app starts again from the latest version. If the document itself changed, section 4.5 applies.
+
+If the published document is already exactly what the person typed, a publish succeeds without adding anything. So trying again after a lost answer does not publish twice.
 
 The browser remembers which version an edit started from. **Update my copy** compares that version, the person's text and the latest version.
 
@@ -306,7 +314,7 @@ Sign-in and sessions:
 - Sign-in uses the `state` value and PKCE, which check that the browser finishing sign-in is the one that started it.
 - Stored tokens are encrypted with a key held in the host's secret storage.
 - GitHub tokens last 8 hours and the service renews them. If a renewal fails, the person signs in again and their text is kept.
-- Signing out deletes the session on the service. It also removes unpublished text kept in that browser, after a warning if there is any.
+- Signing out deletes the session on the service. It also removes that person's unpublished text kept in that browser, after a warning if there is any.
 
 Requests:
 
@@ -359,7 +367,10 @@ Operations:
 | Offline | Publish is off, with a short note. Typing continues |
 | Publish fails for a reason that passes | A message with **Try again**. The text stays in the editor |
 | Publish refused: new rules, lost write access or archived repository | "Your changes could not be published", with a message to copy and send to an owner or admin of the repository (section 4.3). The text stays in the editor and on the device |
-| Document changed in the meantime | Section 4.5 |
+| Document changed in the meantime | Section 4.5. Until that is built: "This document changed while you were editing, so nothing was published. Your changes are still here, and saved on this device.", with **Copy my text** |
+| Name of a new document taken by someone else | "A document with this name is already in this folder. Choose another name.", with a way to change it and keep the text |
+| Document not saved as UTF-8 | On tapping Edit: "Wordwell can show this document but not edit it, because its text is not saved as UTF-8." |
+| The browser will not keep a copy of the text | "This browser could not keep a copy of your text. Publish it, or copy it somewhere safe, before you leave this page." |
 | Repository too large to list completely | "This repository is too large to show in full" |
 | More repositories than one request can list | "You can open more repositories than Wordwell can list at once. Remove the Wordwell GitHub App from repositories you no longer use, then try again." |
 | Too many requests | "GitHub is asking us to slow down. Try again in a minute." |
@@ -385,26 +396,20 @@ Done:
 - [#1](https://github.com/marycamacho/gh-document-editor/issues/1) Service base: hosting, sign-in and automated checks
 - [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Repository list and adding a repository
 - [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
+- [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
 
-First, so that people can start using it:
+To complete version 1.0.0, in this order:
 
-1. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
-2. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
-3. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Installable app and user guide
-4. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
-
-Then, to complete version 1.0.0:
-
-5. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
-6. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
-7. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+1. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
+2. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
+3. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
+4. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
+5. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+6. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
 
 - [#7](https://github.com/marycamacho/gh-document-editor/issues/7) Images in documents
-
-Any time after #9:
-
 - [#16](https://github.com/marycamacho/gh-document-editor/issues/16) Bring the desktop app up to date
 
 ## 12. Decisions
