@@ -1,7 +1,7 @@
 /**
  * The only way the service writes logs. Fields are limited to event names,
  * status numbers and GitHub's own error codes, so tokens, document text and
- * image data have no path into the logs (spec section 8).
+ * image data have no path into the logs (spec section 6).
  */
 export type LogEvent =
   | "github_unreachable"

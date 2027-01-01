@@ -1,4 +1,4 @@
-/** Sign in with GitHub, sign out, and "who is signed in" (spec sections 5.1 and 8). */
+/** Sign in with GitHub, sign out, and "who is signed in" (spec sections 4.1 and 6). */
 import { randomId, sha256 } from "./crypto";
 import { approvalUrl, exchangeCode, fetchPerson } from "./github-auth";
 import {
