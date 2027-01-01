@@ -379,6 +379,205 @@ describe("saving", () => {
   });
 });
 
+describe("saving after the answer to an earlier save was lost", () => {
+  const code = (c: string) => new api.Problem(`Refused: ${c}`, c as api.Problem["code"]);
+  /** Answers as the service does, and loses the answer to the first save. */
+  function loseFirstAnswer() {
+    let lost = false;
+    vi.mocked(api.publish).mockImplementation(async (_, path, text, base) => {
+      const current = documents[path];
+      const now = current === undefined ? null : await version(current);
+      if (now !== (await version(text))) {
+        if (now !== base) throw code(base === null ? "name_taken" : "document_changed");
+        documents[path] = text;
+      }
+      if (!lost) {
+        lost = true;
+        throw new api.Problem("Cannot connect.", "no_connection");
+      }
+      return { version: await version(text) } as never;
+    });
+  }
+  async function saveAndLoseAnswer() {
+    await open(A);
+    await edit("a.md");
+    loseFirstAnswer();
+    typeText("A second\n");
+    await tap("Save");
+    await shows("Cannot connect.");
+    expect(documents["a.md"]).toBe("A second\n");
+  }
+
+  it("continues from it in an existing document", async () => {
+    await saveAndLoseAnswer();
+    typeText("A third\n");
+    await tap("Save");
+    await shows(SAVED);
+    expect(documents).toEqual({ "a.md": "A third\n", "b.md": "B first\n" });
+    expect(kept("a.md")).toBeNull();
+  });
+
+  it("continues from it in a new document", async () => {
+    keep({ path: "new.md", text: "Draft\n" });
+    await open(`${HOME}/new.md`);
+    await tap("Continue editing");
+    await editing("new.md");
+    loseFirstAnswer();
+    await tap("Save");
+    await shows("Cannot connect.");
+    typeText("Draft and more\n");
+    await tap("Save");
+    await shows(SAVED);
+    expect(documents).toEqual({
+      "a.md": "A first\n", "b.md": "B first\n", "new.md": "Draft and more\n",
+    });
+  });
+
+  it("works after the tab was closed too", async () => {
+    await saveAndLoseAnswer();
+    typeText("A third\n");
+    window.dispatchEvent(new Event("pagehide"));
+    await unmount(app!);
+    await open(A);
+    await tap("Continue editing");
+    await editing("a.md");
+    await tap("Save");
+    await shows(SAVED);
+    expect(documents["a.md"]).toBe("A third\n");
+  });
+
+  it("does not overwrite someone else's change", async () => {
+    await saveAndLoseAnswer();
+    documents["a.md"] = "Theirs\n";
+    typeText("A third\n");
+    await tap("Save");
+    await shows("Refused: document_changed");
+    expect(documents["a.md"]).toBe("Theirs\n");
+    expect(kept("a.md")?.text).toBe("A third\n");
+  });
+
+  it("does not overwrite a change made just after it looked", async () => {
+    await saveAndLoseAnswer();
+    vi.mocked(api.getDocument).mockImplementationOnce((_, path) => {
+      const found = bytes(documents[path]!);
+      documents[path] = "Theirs\n";
+      return Promise.resolve(found);
+    });
+    typeText("A third\n");
+    await tap("Save");
+    await shows("Refused: document_changed");
+    expect(documents["a.md"]).toBe("Theirs\n");
+    // Once more, and not again and again.
+    expect(api.publish).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not mistake an older version that someone put back for a lost save", async () => {
+    await saveAndLoseAnswer();
+    await tap("Try again");
+    await shows(SAVED);
+    typeText("A third\n");
+    await tap("Save");
+    await shows(SAVED);
+    documents["a.md"] = "A second\n";
+    typeText("A fourth\n");
+    await tap("Save");
+    await shows("Refused: document_changed");
+    expect(documents["a.md"]).toBe("A second\n");
+  });
+
+  it("shows the message when the document cannot be fetched", async () => {
+    await saveAndLoseAnswer();
+    vi.mocked(api.getDocument).mockRejectedValueOnce(code("document_not_found"));
+    typeText("A third\n");
+    await tap("Save");
+    await shows("Refused: document_changed");
+    await editing("a.md");
+    expect(shownText()).toBe("A third\n");
+  });
+
+  /** Saves "A third", and holds the moment where the app looks at the document. */
+  async function holdLook() {
+    await saveAndLoseAnswer();
+    let look!: () => void;
+    vi.mocked(api.getDocument).mockImplementationOnce(
+      (_, path) => new Promise((done) => (look = () => done(bytes(documents[path]!)))),
+    );
+    typeText("A third\n");
+    await tap("Save");
+    await vi.waitFor(() => expect(look).toBeDefined());
+    return () => look();
+  }
+
+  it("keeps what is typed meanwhile", async () => {
+    const look = await holdLook();
+    typeText("A fourth\n");
+    look();
+    await vi.waitFor(() => expect(button("Save")?.disabled).toBe(false));
+    expect(documents["a.md"]).toBe("A third\n");
+    expect(shownText()).toBe("A fourth\n");
+    await tap("Save");
+    await shows(SAVED);
+    expect(documents["a.md"]).toBe("A fourth\n");
+  });
+
+  it("finishes when the person has left", async () => {
+    const look = await holdLook();
+    await goTo(B);
+    await shows("B first");
+    look();
+    await vi.waitFor(() => expect(kept("a.md")).toBeNull());
+    expect(documents["a.md"]).toBe("A third\n");
+    expect(marked()).toEqual([]);
+  });
+});
+
+describe("putting the old text back during a save", () => {
+  async function undoDuringSave() {
+    await open(A);
+    await edit("a.md");
+    typeText("A second\n");
+    const answer = holdPublish();
+    await tap("Save");
+    await sent(1);
+    typeText("A first\n");
+    return answer;
+  }
+
+  it("is asked about when the person leaves, and can be saved", async () => {
+    const answer = await undoDuringSave();
+    expect(window.dispatchEvent(new Event("beforeunload", { cancelable: true }))).toBe(false);
+    await goTo(B);
+    await shows(ASKS);
+    expect(kept("a.md")?.text).toBe("A first\n");
+    answer();
+    await vi.waitFor(() => expect(dialogButton("Save")?.disabled).toBe(false));
+    dialogButton("Save")?.click();
+    await shows("B first");
+    expect(documents["a.md"]).toBe("A first\n");
+  });
+
+  it("is a change once the save has worked", async () => {
+    const answer = await undoDuringSave();
+    answer();
+    await vi.waitFor(() => expect(button("Save")?.disabled).toBe(false));
+    expect(marked()).toEqual(["a.md"]);
+    expect(kept("a.md")).toMatchObject({ text: "A first\n", base: await version("A second\n") });
+  });
+
+  it("is no change when the save failed", async () => {
+    const answer = await undoDuringSave();
+    answer(new api.Problem("GitHub is not responding.", "github_unavailable"));
+    await shows("GitHub is not responding.");
+    expect(button("Save")?.disabled).toBe(true);
+    expect(button("Try again")?.disabled).toBe(true);
+    expect(marked()).toEqual([]);
+    expect(kept("a.md")).toBeNull();
+    await goTo(B);
+    await shows("B first");
+    expect(page()).not.toContain(ASKS);
+  });
+});
+
 describe("leaving changes that are not saved", () => {
   const down = () => new api.Problem("GitHub is not responding.", "github_unavailable");
   async function typeAndLeave(hash = B) {

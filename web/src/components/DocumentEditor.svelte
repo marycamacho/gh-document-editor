@@ -2,7 +2,7 @@
   import { onMount, tick } from "svelte";
   import * as api from "../lib/api";
   import { drawDiagrams } from "../lib/diagrams";
-  import { type Draft, type Drafts, NotSaved, type Published } from "../lib/drafts";
+  import { type Draft, type Drafts, NotSaved, type Published, sentSince } from "../lib/drafts";
   import type { createEditor as CreateEditor, Editor } from "../lib/editor";
   import {
     messageForOwner,
@@ -11,7 +11,7 @@
     whoToContact,
   } from "../lib/refusal";
   import { renderDocument } from "../lib/render";
-  import { type DocumentText, encodeText, versionOf } from "../lib/text";
+  import { decodeText, type DocumentText, encodeText, versionOf } from "../lib/text";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import CopyButton from "./CopyButton.svelte";
 
@@ -107,7 +107,9 @@
     timer = undefined;
     if (finished) return;
     const current = now();
-    changed = startUnpublished || current.text !== start.text;
+    // During a save, putting the old text back is a change to what is being sent.
+    const differsFromSent = sendingText !== null && current.text !== sendingText;
+    changed = startUnpublished || current.text !== start.text || differsFromSent;
     try {
       if (changed) {
         const draft: Draft = {
@@ -143,6 +145,7 @@
     version = publishedVersion;
     start = text;
     startUnpublished = false;
+    tried = sentSince(tried, publishedVersion);
     keepCopy();
   }
 
@@ -153,7 +156,7 @@
   function publishedEarlier(done?: Published) {
     if (!done || done.editor === editorId || finished) return;
     if (done.repository !== at.repository || done.path !== at.path) return;
-    if (done.base !== version || !tried.includes(done.version)) return;
+    if (done.version === version || !tried.includes(done.version)) return;
     continueFrom(done.version, done.content);
   }
 
@@ -187,6 +190,36 @@
     }
   }
 
+  /**
+   * The published document, if it is this person's own text from a save whose
+   * answer was lost. Null for anyone else's text, which must not be replaced.
+   */
+  async function ownLostSave(): Promise<{ version: string; content: DocumentText } | null> {
+    try {
+      const stored = await api.getDocument(at.repository, at.path);
+      const found = await versionOf(stored);
+      const content = decodeText(stored);
+      return content && tried.includes(found) ? { version: found, content } : null;
+    } catch (error) {
+      if (!(error instanceof api.Problem)) throw error;
+      return null;
+    }
+  }
+
+  async function publishText(stored: string): Promise<void> {
+    try {
+      await api.publish(at.repository, at.path, stored, version);
+    } catch (error) {
+      const mayBeOwn =
+        error instanceof api.Problem && ["document_changed", "name_taken"].includes(error.code ?? "");
+      const own = mayBeOwn ? await ownLostSave() : null;
+      if (!own) throw error;
+      if (!left) continueFrom(own.version, own.content);
+      // The service refuses this one too if someone else has changed it since.
+      await api.publish(at.repository, at.path, stored, own.version);
+    }
+  }
+
   /** The person can keep typing. What they type meanwhile is not part of it. */
   async function send(): Promise<boolean> {
     keepCopy();
@@ -196,24 +229,26 @@
     const sending = now();
     const stored = encodeText(sending);
     sendingText = sending.text;
-    const from = version;
     try {
       const sentVersion = await versionOf(new TextEncoder().encode(stored));
-      if (!tried.includes(sentVersion)) tried = [...tried, sentVersion];
+      tried = [...tried.filter((v) => v !== sentVersion), sentVersion];
       if (!left) keepCopy();
-      await api.publish(at.repository, at.path, stored, from);
+      await publishText(stored);
       if (!left) {
         saved = true;
         continueFrom(sentVersion, sending);
       }
       store.published({
-        ...at, base: from, version: sentVersion, content: sending, editor: editorId,
+        ...at, version: sentVersion, content: sending, editor: editorId,
       });
       return true;
     } catch (error) {
       if (!(error instanceof api.Problem)) throw error;
       // The text is kept, and the document is still marked as not saved.
       if (left) return false;
+      // The person may have put back the published text meanwhile.
+      sendingText = null;
+      keepCopy();
       // Back to this document's address first. Signing in returns to it.
       stay();
       const refusal = refusalFrom(error.code, error.refusal);
@@ -384,7 +419,7 @@
         {#if problem.code === "name_taken"}
           <button class="button" type="button" onclick={() => onrename(now())}>Choose another name</button>
         {:else if !NEEDS_CHANGE.includes(problem.code)}
-          <button class="button" type="button" disabled={!online} onclick={saveDocument}>Try again</button>
+          <button class="button" type="button" disabled={!online || !changed} onclick={saveDocument}>Try again</button>
         {/if}
         <CopyButton text={() => editor.text} label="Copy my text" />
       </div>

@@ -14,7 +14,10 @@ export interface Draft extends DocumentText {
   savedAt: number;
   /** The open editor that wrote it, so two tabs never delete each other's text. */
   editor: string;
-  /** Versions of this text that were sent to be published. The answer may not have arrived. */
+  /**
+   * Versions sent to be published since the last one known to have worked, oldest
+   * first. The answer may not have arrived, so one of them may be published.
+   */
   sent?: string[];
 }
 
@@ -22,13 +25,15 @@ export interface Draft extends DocumentText {
 export interface Published {
   repository: string;
   path: string;
-  /** The version it replaced, or null for a new document. */
-  base: string | null;
   version: string;
   content: DocumentText;
   /** The editor that published it. The person may have left it since. */
   editor: string;
 }
+
+/** What was sent before this version no longer matters. Seen again, it is someone else's change. */
+export const sentSince = (sent: string[], version: string) =>
+  sent.includes(version) ? sent.slice(sent.indexOf(version)) : [];
 
 type Listener = (published?: Published) => void;
 
@@ -70,13 +75,14 @@ export class Drafts {
    */
   published(done: Published): void {
     const draft = this.get(done.repository, done.path);
-    const continues = draft?.sent?.includes(done.version) ?? false;
+    const sent = sentSince(draft?.sent ?? [], done.version);
+    const continues = sent.length > 0;
     const older = draft?.editor === done.editor && !continues;
     if (draft && (older || encodeText(draft) === encodeText(done.content))) {
       this.remove(done.repository, done.path);
-    } else if (draft && continues && draft.base === done.base) {
+    } else if (draft && continues) {
       try {
-        this.save({ ...draft, base: done.version });
+        this.save({ ...draft, base: done.version, sent });
       } catch {
         // The earlier copy is still there.
       }

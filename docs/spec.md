@@ -309,6 +309,8 @@ GitHub refuses the last step of a publish if the default branch has changed sinc
 
 If the published document is already exactly what the person typed, a publish succeeds without adding anything. So trying again after a lost answer does not publish twice.
 
+If the person types more after a lost answer and saves again, the service finds a version the edit did not start from. The app then gets the document. If it is exactly what this person sent and had no answer for, the app continues from it and saves once more. Anything else is someone else's change, and section 4.5 applies.
+
 The browser remembers which version an edit started from. **Update my copy** compares that version, the person's text and the latest version.
 
 Each commit message is `Docs: <action> <path>`. Commits are recorded under the signed-in person's GitHub account.
