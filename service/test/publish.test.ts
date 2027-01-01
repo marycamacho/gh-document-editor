@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CanPublishAnswer, ProblemAnswer, PublishAnswer } from "../../shared/api";
 import { type Answer, APP_HEADERS, Browser, mockGitHub, tokenAnswer } from "./helpers";
@@ -99,6 +100,7 @@ class FakeRepository {
       return { json: { installations: [installation] } };
     }
     const about = {
+      id: 100,
       name: "handbook",
       owner: { login: "team", type: this.ownerType },
       default_branch: "main",
@@ -264,6 +266,24 @@ describe("publishing an edit", () => {
     expect(github.history).toEqual(["Start", "Docs: update docs/guide.md"]);
     expect(github.files["docs/guide.md"]!.text).toBe("New\n");
     expect(github.files["README.md"]!.text).toBe("Hello\n");
+  });
+
+  it("ends the notice that the person is editing it", async () => {
+    const browser = await signedIn();
+    const notices = env.EDITING.getByName("100");
+    await browser.post(`/api/editing?repository=team/handbook&path=docs/guide.md`);
+    expect(await notices.others(0)).toHaveLength(1);
+    await edit(browser);
+    expect(await notices.others(0)).toEqual([]);
+  });
+
+  it("works when the notice cannot be changed", async () => {
+    const browser = await signedIn();
+    vi.spyOn(env.EDITING, "getByName").mockImplementation(() => {
+      throw new Error("down");
+    });
+    expect((await edit(browser)).status).toBe(200);
+    expect(logged).toEqual([JSON.stringify({ event: "editing_notice_left" })]);
   });
 
   it("stores exactly what was typed", async () => {

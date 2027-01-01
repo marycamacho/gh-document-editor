@@ -3,9 +3,10 @@
  * one change to the default branch, never by force, or adds nothing at all.
  */
 import type { ProblemCode, PublishAnswer, Refusal } from "../../shared/api";
-import { isDocumentPath } from "../../shared/paths";
+import { isDocumentPath, VERSION } from "../../shared/paths";
 import { randomId } from "./crypto";
 import type { ApiFailure, ApiResult } from "./github-api";
+import { endNotice } from "./editing";
 import { problem } from "./http";
 import { log } from "./log";
 import {
@@ -281,8 +282,6 @@ async function publishFirst(
   return made.ok ? "published" : made;
 }
 
-const VERSION = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
-
 /** What the web app sent, or the problem with it. */
 async function readEdit({ request, url }: RepositoryContext): Promise<Edit | ProblemCode> {
   const path = url.searchParams.get("path") ?? "";
@@ -333,7 +332,10 @@ function refused(refusal: Omit<Refusal, "reason">, reason = ""): Response {
 async function publish(context: RepositoryContext): Promise<Response> {
   const edit = await readEdit(context);
   if (typeof edit === "string") return problem(edit);
-  const done = () => Response.json({ version: edit.version } satisfies PublishAnswer);
+  const done = async () => {
+    await endNotice(context, edit.path);
+    return Response.json({ version: edit.version } satisfies PublishAnswer);
+  };
 
   let way: Publishing = context.repository.publishing ?? "direct";
   let mergeMethods = context.repository.mergeMethods ?? ["squash", "rebase", "merge"];

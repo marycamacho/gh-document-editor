@@ -112,6 +112,7 @@ class FakeGitHub {
         json: {
           total_count: repos.length,
           repositories: slice(repos).map((r) => ({
+            id: 100 + found.repos.indexOf(r),
             name: r.name,
             owner: { login: r.owner },
             default_branch: "main",
@@ -401,6 +402,7 @@ describe("how a repository publishes", () => {
   const check = (repository: Repo) => {
     github.install(repository);
     return publishingAllowed(new GitHubApi(ANA), {
+      id: 100,
       owner: repository.owner,
       name: repository.name,
       defaultBranch: "main",
@@ -490,6 +492,7 @@ describe("the ways a pull request can be merged", () => {
   ])("%s", async (_, extra, mergeMethods) => {
     github.install(repo("a", extra));
     const allowed = await publishingAllowed(new GitHubApi(ANA), {
+      id: 100,
       owner: "team",
       name: "a",
       defaultBranch: "main",

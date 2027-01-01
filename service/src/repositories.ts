@@ -28,6 +28,8 @@ export type Publishing = "direct" | "pull-request";
 export type MergeMethod = "squash" | "rebase" | "merge";
 
 export interface Repository {
+  /** GitHub's number for it, which stays the same when it is renamed. */
+  id: number;
   owner: string;
   name: string;
   defaultBranch: string;
@@ -80,6 +82,7 @@ interface GitHubInstallation {
 }
 
 interface GitHubRepo {
+  id: number;
   name: string;
   owner: { login: string; type?: string };
   default_branch: string;
@@ -149,6 +152,7 @@ export async function fetchRepositories(
     const installation = installations.value[i]!;
     for (const repo of result.value) {
       repositories.push({
+        id: repo.id,
         owner: repo.owner.login,
         name: repo.name,
         defaultBranch: repo.default_branch,
@@ -421,7 +425,9 @@ interface Loaded {
  */
 async function loadList(context: SignedInContext, refresh: boolean): Promise<Loaded | Response> {
   const stored = await context.session.repositoryList();
-  if (stored && !refresh) return { list: stored, fresh: false };
+  // A list kept before repositories had their number is fetched again.
+  const complete = stored?.repositories.every((r) => r.id !== undefined);
+  if (stored && complete && !refresh) return { list: stored, fresh: false };
   const fetched = await fetchRepositories(context.github);
   if (!fetched.ok) return apiProblemResponse(fetched.reason, context);
   const earlier = new Map(stored?.repositories.map((r) => [key(r), r]));

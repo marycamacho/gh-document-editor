@@ -1,9 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import type { ChangeAnswer } from "../../../shared/api";
   import * as api from "../lib/api";
   import { drawDiagrams } from "../lib/diagrams";
   import { type Draft, type Drafts, NotSaved, type Published, sentSince } from "../lib/drafts";
   import type { createEditor as CreateEditor, Editor } from "../lib/editor";
+  import { type Choice, combine, compareVersions, type Part, placesIn } from "../lib/merge";
+  import { Notice, orElse } from "../lib/notice";
+  import { otherName } from "../lib/people";
   import {
     messageForOwner,
     refusalFrom,
@@ -12,8 +16,10 @@
   } from "../lib/refusal";
   import { renderDocument } from "../lib/render";
   import { decodeText, type DocumentText, encodeText, versionOf } from "../lib/text";
+  import ChooseVersions from "./ChooseVersions.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import CopyButton from "./CopyButton.svelte";
+  import DocumentChanged from "./DocumentChanged.svelte";
 
   let {
     id,
@@ -23,6 +29,8 @@
     content,
     unpublished,
     sent,
+    noticeAt,
+    noticedEarlier,
     createEditor,
     drafts,
     onclosed,
@@ -40,18 +48,27 @@
     unpublished: boolean;
     /** Versions of `content` that were already sent to be published. */
     sent: string[];
+    /** When other people were told that this person is editing, or 0. */
+    noticeAt: number;
+    /** They were already told before this editor opened. */
+    noticedEarlier: boolean;
     createEditor: typeof CreateEditor;
     drafts: Drafts;
     /** `neverPublished`: there is no document to go back to. */
     onclosed: (neverPublished: boolean) => void;
-    /** A new document whose name is taken. */
-    onrename: (content: DocumentText) => void;
+    /**
+     * The text needs a new document: its name is taken, or, when `moved`, the
+     * document it was for is no longer there.
+     */
+    onrename: (content: DocumentText, moved: boolean) => void;
     onsignedout: (message: string) => void;
   } = $props();
 
   const KEEP_EVERY_MS = 2000;
   const NOT_KEPT =
     "This browser could not keep a copy of your text. Save it, or copy it somewhere safe, before you leave this page.";
+  /** Coming back to the app after this long, the person may have missed a change. */
+  const AWAY_MS = 5 * 60 * 1000;
   const SAVED = "Saved. Everyone who can open this repository can read it.";
 
   // One editor is made for each edit. A publish can finish after the person has
@@ -62,6 +79,8 @@
   const store = drafts;
   // svelte-ignore state_referenced_locally
   const editorId = id;
+  // svelte-ignore state_referenced_locally
+  const notice = new Notice(repository, path, noticeAt, noticedEarlier);
   /** The version the text continues from, and the text it had. */
   // svelte-ignore state_referenced_locally
   let version = $state(base);
@@ -89,6 +108,25 @@
   let problem = $state<api.Problem | null>(null);
   let refused = $state<(RefusedPublish & { message: string }) | null>(null);
   let covered = $state(0);
+
+  /** A published version this text does not continue from. */
+  interface Newer {
+    version: string;
+    content: DocumentText;
+    change: ChangeAnswer;
+  }
+  let newer = $state.raw<Newer | null>(null);
+  /** Showing the message about `newer`. Not after "Not now". */
+  let telling = $state(false);
+  let updating = $state(false);
+  let updateProblem = $state("");
+  /** The places where the person has to choose, before their copy is updated. */
+  let choosing = $state.raw<{ newer: Newer; parts: Part[] } | null>(null);
+  /** What updating the copy did. */
+  let updated = $state("");
+  /** The document was moved, renamed or deleted. */
+  let moved = $state(false);
+  let hiddenAt = 0;
 
   let host: HTMLElement;
   let previewed = $state<HTMLElement>();
@@ -132,6 +170,8 @@
 
   function typed() {
     changed = true;
+    // A new document is not in anyone else's tree.
+    if (version !== null) notice.typed();
     timer ??= setTimeout(keepCopy, KEEP_EVERY_MS);
   }
 
@@ -157,12 +197,14 @@
     if (!done || done.editor === editorId || finished) return;
     if (done.repository !== at.repository || done.path !== at.path) return;
     if (done.version === version || !tried.includes(done.version)) return;
+    notice.published();
     continueFrom(done.version, done.content);
+    if (changed) notice.typed();
   }
 
   /** The Save button, and Ctrl+S or Command+S. */
   function saveDocument() {
-    if (!online || closing) return;
+    if (!online || closing || updating || choosing) return;
     if (publishing) again = true;
     else if (changed) void publish();
   }
@@ -184,7 +226,7 @@
     } finally {
       running = null;
       store.setSending(at.repository, at.path, false);
-      const next = again && !left && !problem && !refused;
+      const next = again && !left && !problem && !refused && !telling && !moved;
       again = false;
       if (next) saveDocument();
     }
@@ -225,6 +267,10 @@
     keepCopy();
     problem = null;
     refused = null;
+    newer = null;
+    telling = false;
+    moved = false;
+    updated = "";
     publishing = true;
     const sending = now();
     const stored = encodeText(sending);
@@ -236,7 +282,9 @@
       await publishText(stored);
       if (!left) {
         saved = true;
+        notice.published();
         continueFrom(sentVersion, sending);
+        if (changed) notice.typed();
       }
       store.published({
         ...at, version: sentVersion, content: sending, editor: editorId,
@@ -257,7 +305,8 @@
       else if (refusal) {
         const message = messageForOwner(repository, path, new Date(), refusal);
         refused = { ...refusal, message };
-      } else problem = error;
+      } else if (error.code === "document_moved") moved = true;
+      else if (error.code !== "document_changed" || !(await findNewer())) problem = error;
       await tick();
       document.getElementById("publish-problem")?.scrollIntoView({ block: "center" });
       return false;
@@ -265,6 +314,113 @@
       publishing = false;
       sendingText = null;
     }
+  }
+
+  /**
+   * Looks for a published version this text does not continue from, and shows the
+   * message about it. Returns whether there is one.
+   */
+  async function findNewer(): Promise<boolean> {
+    const from = version;
+    try {
+      const stored = await api.getDocument(at.repository, at.path);
+      const found = await versionOf(stored);
+      const content = decodeText(stored);
+      // Text that is not UTF-8 cannot be put together with this one.
+      if (found === from || !content) return false;
+      const change = await orElse<ChangeAnswer>({ name: null, you: false, at: null }, () =>
+        api.getLastChange(at.repository, at.path),
+      );
+      // A save may have finished meanwhile, or the person may have left.
+      if (version !== from || left || finished) return false;
+      if (tried.includes(found)) {
+        // This person's own, from a save whose answer was lost.
+        continueFrom(found, content);
+        return false;
+      }
+      newer = { version: found, content, change };
+      updateProblem = "";
+      telling = true;
+      return true;
+    } catch (error) {
+      if (!(error instanceof api.Problem)) throw error;
+      if (error.code !== "document_not_found" || left) return false;
+      moved = true;
+      return true;
+    }
+  }
+
+  /** When the person comes back to changes that are not saved. Saving looks again. */
+  async function lookAfterAway() {
+    if (!changed || version === null) return;
+    if (publishing || updating || choosing || telling || moved) return;
+    await findNewer();
+  }
+
+  /** The text that the edit started from. "" if GitHub no longer has it. */
+  async function startingText(): Promise<string> {
+    if (!startUnpublished || version === null) return start.text;
+    try {
+      return decodeText(await api.getVersion(at.repository, version))?.text ?? "";
+    } catch (error) {
+      // Without it, the person chooses between the two versions as a whole.
+      if (error instanceof api.Problem && error.code === "document_not_found") return "";
+      throw error;
+    }
+  }
+
+  async function updateCopy() {
+    if (!newer) return;
+    const into = newer;
+    updating = true;
+    updateProblem = "";
+    updated = "";
+    try {
+      const started = await startingText();
+      if (left || finished) return;
+      const parts = compareVersions(started, editor.text, into.content.text);
+      telling = false;
+      if (placesIn(parts).length) {
+        preview = false;
+        choosing = { newer: into, parts };
+      } else {
+        const other = otherName(into.change);
+        const what = other ? `anything ${other} changed` : "anything in the saved version";
+        useUpdated(into, combine(parts, []), `Your changes don't affect ${what}. Both are in your document now.`);
+      }
+    } catch (error) {
+      if (!(error instanceof api.Problem)) throw error;
+      updateProblem = error.message;
+    } finally {
+      updating = false;
+    }
+  }
+
+  function chosen(choices: Choice[]) {
+    if (!choosing) return;
+    const { newer: into, parts } = choosing;
+    useUpdated(into, combine(parts, choices), "Your choices are in your document now.");
+  }
+
+  /** Nothing was changed yet. */
+  function stopChoosing() {
+    choosing = null;
+    telling = true;
+  }
+
+  /** The person's text now continues from `into`. It is still not saved. */
+  function useUpdated(into: Newer, text: string, what: string) {
+    // A new editor, because undoing past this point would take out the other
+    // person's changes without the person noticing.
+    editor.destroy();
+    openText(text);
+    newer = null;
+    choosing = null;
+    problem = null;
+    saved = false;
+    continueFrom(into.version, into.content);
+    updated = `Your copy is up to date. ${changed ? what : "It is the same as the saved version."}`;
+    void show("write");
   }
 
   /**
@@ -296,6 +452,7 @@
     finished = true;
     clearTimeout(timer);
     store.remove(at.repository, at.path, editorId);
+    notice.end();
     leave();
   }
 
@@ -309,16 +466,23 @@
     if (worked && closing === asked) leave();
   }
 
+  /** The text stays on this device. */
+  function keepAndClose() {
+    keepCopy();
+    if (!notKept) onclosed(false);
+  }
+
   function close() {
     const closed = () => onclosed(version === null);
     if (!ask(closed, () => undefined)) closed();
   }
 
   /** Saving was just tried, or cannot be tried. Without a copy on the device there is no later. */
-  const keepForLater = $derived((problem !== null || refused !== null || !online) && !notKept);
+  const cannotSave = $derived(problem !== null || refused !== null || newer !== null || moved);
+  const keepForLater = $derived((cannotSave || !online) && !notKept);
 
   /** Problems that trying again cannot solve. The person's text has to go somewhere else. */
-  const NEEDS_CHANGE = ["document_changed", "document_moved", "name_taken", "path_not_allowed"];
+  const NEEDS_CHANGE = ["document_changed", "name_taken", "path_not_allowed"];
 
   async function show(what: "write" | "preview") {
     preview = what === "preview";
@@ -329,12 +493,17 @@
     await drawDiagrams(previewed!, source);
   }
 
+  function openText(text: string) {
+    editor = createEditor(host, text, `Text of ${path}`, typed, () => covered);
+  }
+
   onMount(() => {
     window.scrollTo(0, 0);
-    editor = createEditor(host, start.text, `Text of ${path}`, typed, () => covered);
+    openText(start.text);
     editor.focus();
     // Claims text kept by an earlier editor, and keeps a new document from the start.
     if (unpublished) keepCopy();
+    void lookAfterAway();
     // Asks the browser not to clear what this site keeps. It can say no.
     void navigator.storage?.persist?.().catch(() => false);
     const unsubscribe = store.subscribe(publishedEarlier);
@@ -342,6 +511,7 @@
       left = true;
       unsubscribe();
       keepNow();
+      if (!changed && !publishing) notice.leftUnchanged();
       editor.destroy();
     };
   });
@@ -351,7 +521,10 @@
   onkeydown={pressed}
   ononline={() => (online = true)}
   onoffline={() => (online = false)}
-  onpagehide={keepNow}
+  onpagehide={() => {
+    keepNow();
+    if (!changed && !publishing) notice.leftUnchanged();
+  }}
   onbeforeunload={(event) => {
     keepNow();
     if (changed && !finished) event.preventDefault();
@@ -359,18 +532,23 @@
 />
 <svelte:document
   onvisibilitychange={() => {
-    if (document.hidden) keepNow();
+    if (document.hidden) {
+      keepNow();
+      hiddenAt = Date.now();
+    } else if (Date.now() - hiddenAt >= AWAY_MS) void lookAfterAway();
   }}
 />
 
 <section aria-label={`Editing ${path}`}>
   <p class="path">{path}</p>
   <div class="toolbar" bind:clientHeight={covered}>
-    <div class="views" role="group" aria-label="View">
-      <button type="button" aria-pressed={!preview} onclick={() => show("write")}>Write</button>
-      <button type="button" aria-pressed={preview} onclick={() => show("preview")}>Preview</button>
-    </div>
-    {#if !preview}
+    {#if !choosing}
+      <div class="views" role="group" aria-label="View">
+        <button type="button" aria-pressed={!preview} onclick={() => show("write")}>Write</button>
+        <button type="button" aria-pressed={preview} onclick={() => show("preview")}>Preview</button>
+      </div>
+    {/if}
+    {#if !preview && !choosing}
       <button class="button secondary" type="button" onclick={() => editor.toggleFind()}
         >Find and replace</button
       >
@@ -384,7 +562,7 @@
     <button
       class="button"
       type="button"
-      disabled={publishing || !online || !changed}
+      disabled={publishing || !online || !changed || updating || choosing !== null}
       aria-keyshortcuts="Control+S Meta+S"
       onclick={saveDocument}>{publishing ? "Saving…" : "Save"}</button
     >
@@ -401,7 +579,38 @@
     {#if !online}You are offline. You can keep typing, and save when you are connected again.{/if}
   </p>
 
-  {#if refused}
+  {#if updated}<p class="notice" role="status">{updated}</p>{/if}
+
+  {#if telling && newer}
+    <div id="publish-problem" class="notice" role="alert">
+      <DocumentChanged
+        change={newer.change}
+        busy={updating || publishing}
+        problem={updateProblem}
+        onupdate={updateCopy}
+        onlater={() => (telling = false)}
+      />
+    </div>
+  {:else if moved}
+    <div id="publish-problem" class="notice" role="alert">
+      <h2>This document is no longer here</h2>
+      <p>
+        It was moved, renamed or deleted while you were away. Your changes are safe. You can save
+        your text as a new document{notKept ? "" : ", or keep it on this device for later"}.
+      </p>
+      <div class="actions">
+        <button class="button" type="button" disabled={publishing} onclick={() => onrename(now(), true)}
+          >Save as a new document</button
+        >
+        {#if !notKept}
+          <button class="button secondary" type="button" disabled={publishing} onclick={keepAndClose}
+            >Keep for later</button
+          >
+        {/if}
+        <CopyButton text={() => editor.text} label="Copy my text" />
+      </div>
+    </div>
+  {:else if refused}
     <div id="publish-problem" class="notice" role="alert">
       <h2>Your changes could not be saved</h2>
       <p>
@@ -417,7 +626,7 @@
       <p>{problem.message}</p>
       <div class="actions">
         {#if problem.code === "name_taken"}
-          <button class="button" type="button" onclick={() => onrename(now())}>Choose another name</button>
+          <button class="button" type="button" onclick={() => onrename(now(), false)}>Choose another name</button>
         {:else if !NEEDS_CHANGE.includes(problem.code)}
           <button class="button" type="button" disabled={!online || !changed} onclick={saveDocument}>Try again</button>
         {/if}
@@ -427,8 +636,15 @@
   {/if}
 
   <!-- The editor stays in the page during Preview, so its undo history is kept. -->
-  <div class="editor" hidden={preview} bind:this={host} style:--covered={`${covered}px`}></div>
-  {#if preview}<div class="document" bind:this={previewed}></div>{/if}
+  <div class="editor" hidden={preview || choosing !== null} bind:this={host} style:--covered={`${covered}px`}></div>
+  {#if choosing}
+    <ChooseVersions
+      places={placesIn(choosing.parts)}
+      name={otherName(choosing.newer.change)}
+      onchosen={chosen}
+      onstop={stopChoosing}
+    />
+  {:else if preview}<div class="document" bind:this={previewed}></div>{/if}
 </section>
 
 {#if closing}
@@ -443,8 +659,11 @@
   >
     <p>
       {#if keepForLater}
-        {online ? "They could not be saved." : "You are offline, so they cannot be saved now."} You can
-        keep them on this device and save them later.
+        {online
+          ? newer
+            ? "This document changed, so your copy has to be updated before you can save."
+            : "They could not be saved."
+          : "You are offline, so they cannot be saved now."} You can keep them on this device and save them later.
       {:else if notKept}
         This browser could not keep a copy of your text. If you don't save, it is lost.
       {:else if version === null}
@@ -521,7 +740,7 @@
     outline: 2px solid var(--accent);
   }
 
-  h2 {
+  .notice :global(h2) {
     margin: 0;
     font-size: 1.125rem;
   }

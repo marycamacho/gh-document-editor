@@ -1,14 +1,18 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
-  import type { ProblemCode, TreeAnswer } from "../../../shared/api";
+  import type { EditorView, ProblemCode, TreeAnswer } from "../../../shared/api";
   import { buildTree, filterPaths, folderPaths } from "../../../src/lib/tree";
   import * as api from "../lib/api";
   import type { Draft, Drafts, Published } from "../lib/drafts";
   import type { createEditor } from "../lib/editor";
   import { rememberRepository } from "../lib/last-repository";
+  import { endNotice, orElse } from "../lib/notice";
+  import { claim, type Release } from "../lib/one-tab";
+  import { beingEdited, whoSince } from "../lib/people";
   import { REPOSITORY_LIST, routeTo } from "../lib/route";
   import { decodeText, type DocumentText, encodeText, versionOf } from "../lib/text";
+  import ConfirmDialog from "./ConfirmDialog.svelte";
   import DocumentEditor from "./DocumentEditor.svelte";
   import DocumentTree from "./DocumentTree.svelte";
   import DocumentView from "./DocumentView.svelte";
@@ -57,8 +61,17 @@
     content: DocumentText;
     unpublished: boolean;
     sent: string[];
+    /** When other people were told that this person is editing, or 0. */
+    noticeAt: number;
+    noticedEarlier: boolean;
     createEditor: typeof createEditor;
+    /** Lets another tab edit this document. */
+    release: Release;
   }
+  const OTHER_TAB =
+    "You are already editing this document in another tab of this browser. Continue there, or close it there and try again.";
+  /** How often to look who is editing, while the page is on the screen. */
+  const LOOK_EVERY_MS = 2 * 60 * 1000;
   const NO_LONGER_WRITABLE = "You can no longer change this repository. You can still read it.";
   const NOT_UTF8 =
     "Wordwell can show this document but not edit it, because its text is not saved as UTF-8.";
@@ -66,7 +79,18 @@
   let editing = $state.raw<Editing | null>(null);
   let openDocument = $state<ReturnType<typeof DocumentEditor>>();
   /** The form for a new document, or for another name for one that is not published yet. */
-  let naming = $state.raw<{ renaming: Editing | null; unkept: boolean } | null>(null);
+  let naming = $state.raw<{
+    renaming: Editing | null;
+    /** `renaming` was published before, and is no longer there. */
+    moved: boolean;
+    unkept: boolean;
+    /** Names found to be in use in another tab. */
+    inUse: string[];
+  } | null>(null);
+  let editors = $state.raw<EditorView[]>([]);
+  const editedByOthers = $derived(beingEdited(editors));
+  /** Others who are editing the document that this person wants to edit. */
+  let warning = $state.raw<EditorView[] | null>(null);
   /** Asking before text that is only in the naming form is lost. */
   let leavingName = $state.raw<{ onleave: () => void; onstay: () => void } | null>(null);
   let opening = $state(false);
@@ -132,7 +156,7 @@
   const taken = $derived.by(() => {
     const own = naming?.renaming?.path;
     const keptHere = here.map((d) => d.path).filter((d) => d !== own);
-    return [...(tree?.documents ?? []), ...keptHere];
+    return [...(tree?.documents ?? []), ...keptHere, ...(naming?.inUse ?? [])];
   });
   const folders = $derived([
     ...new Set([
@@ -206,29 +230,74 @@
     }
   }
 
-  async function edit() {
+  type Start = Pick<Editing, "base" | "content" | "unpublished" | "sent">;
+
+  /** The person's unpublished text, or else the document. Null if it is not UTF-8. */
+  async function textToEdit(wanted: string): Promise<Start | null> {
+    const draft = drafts.get(repository, wanted);
+    if (draft) {
+      const { base, text, lineEnd, mark, sent = [] } = draft;
+      return { base, content: { text, lineEnd, mark }, unpublished: true, sent };
+    }
+    const stored =
+      published?.path === wanted ? published.content : await api.getDocument(repository, wanted);
+    const content = decodeText(stored);
+    return content && { base: await versionOf(stored), content, unpublished: false, sent: [] };
+  }
+
+  /** `anyway`: also when someone else is editing it. */
+  async function edit(anyway = false) {
     const wanted = path;
-    if (!wanted) return;
+    if (!wanted || opening) return;
+    /** What to undo if the editor does not open. */
+    const held: { release: Release | null; notice: boolean } = { release: null, notice: false };
     const ready = await openEditor(async (create): Promise<Editing | null> => {
-      const draft = drafts.get(repository, wanted);
-      if (draft) {
-        const { base, text, lineEnd, mark, sent = [] } = draft;
-        const content = { text, lineEnd, mark };
-        const id = crypto.randomUUID();
-        return { id, path: wanted, base, content, unpublished: true, sent, createEditor: create };
+      const release = await claim(drafts.nameOf(repository, wanted));
+      if (!release) {
+        news = OTHER_TAB;
+        return null;
       }
-      const stored =
-        published?.path === wanted ? published.content : await api.getDocument(repository, wanted);
-      const content = decodeText(stored);
-      if (!content) {
+      held.release = release;
+      const start = await textToEdit(wanted);
+      if (!start) {
         news = NOT_UTF8;
         return null;
       }
-      const base = await versionOf(stored);
-      const id = crypto.randomUUID();
-      return { id, path: wanted, base, content, unpublished: false, sent: [], createEditor: create };
+      // A document that was never published is not in anyone else's tree.
+      const answer =
+        start.base === null
+          ? null
+          : await orElse(null, () => api.startEditing(repository, wanted, anyway));
+      if (answer?.others.length && !anyway) {
+        if (current && path === wanted) warning = answer.others;
+        return null;
+      }
+      const noticedEarlier = answer?.alreadyEditing ?? false;
+      held.notice = answer !== null && !noticedEarlier;
+      return {
+        ...start,
+        id: crypto.randomUUID(),
+        path: wanted,
+        noticeAt: answer ? Date.now() : 0,
+        noticedEarlier,
+        createEditor: create,
+        release,
+      };
     });
-    if (ready) editing = ready;
+    if (ready) {
+      editing = ready;
+      return;
+    }
+    held.release?.();
+    if (held.notice) void endNotice(repository, wanted);
+  }
+
+  /** Who else is editing. If that cannot be found out, nobody is shown. */
+  let lastLook = 0;
+  async function lookWhoIsEditing() {
+    const turn = ++lastLook;
+    const found = await orElse<EditorView[]>([], () => api.getEditing(repository));
+    if (current && turn === lastLook) editors = found;
   }
 
   let create: typeof createEditor;
@@ -236,11 +305,18 @@
     const ready = await openEditor((loaded) => Promise.resolve(loaded));
     if (!ready) return;
     create = ready;
-    naming = { renaming: null, unkept: false };
+    naming = { renaming: null, moved: false, unkept: false, inUse: [] };
   }
 
-  function named(newPath: string, title: string) {
-    const old = naming?.renaming;
+  async function named(newPath: string, title: string) {
+    const release = await claim(drafts.nameOf(repository, newPath));
+    if (!naming) return release?.();
+    if (!release) {
+      // The form says that the name is taken.
+      naming = { ...naming, inUse: [...naming.inUse, newPath] };
+      return;
+    }
+    const old = naming.renaming;
     const content = old?.content ?? { text: `# ${title}\n\n`, lineEnd: "\n", mark: false };
     editing = {
       id: crypto.randomUUID(),
@@ -249,11 +325,15 @@
       content,
       unpublished: true,
       sent: [],
+      noticeAt: 0,
+      noticedEarlier: false,
       createEditor: old?.createEditor ?? create,
+      release,
     };
     naming = null;
     if (old) {
       drafts.remove(repository, old.path);
+      if (old.base !== null) void endNotice(repository, old.path);
       // Kept under its new name before anything else can happen.
       const { text, lineEnd, mark } = content;
       const savedAt = Date.now();
@@ -268,11 +348,11 @@
     location.hash = routeTo(repository, newPath);
   }
 
-  function rename(content: DocumentText) {
+  function rename(content: DocumentText, moved: boolean) {
     if (!editing) return;
-    naming = { renaming: { ...editing, content }, unkept: unkept() };
+    naming = { renaming: { ...editing, content }, moved, unkept: unkept(), inUse: [] };
     editing = null;
-    // The name is in use, which this tree does not show yet.
+    // This tree does not show yet that the name is in use, or that the document is gone.
     void loadTree({ quietly: true });
   }
 
@@ -307,8 +387,21 @@
       if (published?.path !== at) published = null;
       naming = null;
       leavingName = null;
+      warning = null;
       news = "";
     });
+  });
+
+  // One editor for each document in this browser.
+  $effect(() => {
+    const release = editing?.release;
+    return () => release?.();
+  });
+
+  const opened = $derived(tree !== null);
+  $effect(() => {
+    void path;
+    if (opened) untrack(() => void lookWhoIsEditing());
   });
 
   // After "Continue editing" in the message about changes that are not saved.
@@ -323,8 +416,12 @@
   onMount(() => {
     void loadTree();
     const unsubscribe = drafts.subscribe(keptChanged);
+    const looking = setInterval(() => {
+      if (opened && !document.hidden) void lookWhoIsEditing();
+    }, LOOK_EVERY_MS);
     return () => {
       current = false;
+      clearInterval(looking);
       unsubscribe();
     };
   });
@@ -360,6 +457,12 @@
   onstorage={refreshKept}
   onbeforeunload={(event) => {
     if (naming?.unkept) event.preventDefault();
+  }}
+/>
+
+<svelte:document
+  onvisibilitychange={() => {
+    if (opened && !document.hidden) void lookWhoIsEditing();
   }}
 />
 
@@ -402,7 +505,7 @@
           {filtering ? "No documents match." : "This repository has no documents yet."}
         {/if}
       </p>
-      <DocumentTree {nodes} {repository} {path} {openFolders} {filtering} {unpublished} />
+      <DocumentTree {nodes} {repository} {path} {openFolders} {filtering} {unpublished} beingEdited={editedByOthers} />
     </nav>
     <main>
       {#if naming}
@@ -410,6 +513,7 @@
           {folders}
           {taken}
           renaming={naming.renaming?.path ?? null}
+          moved={naming.moved}
           oncreate={named}
           oncancel={cancelNaming}
         />
@@ -433,12 +537,13 @@
           {anchor}
           content={published?.path === path ? published.content : null}
           draft={here.find((d) => d.path === path) ?? null}
+          beingEdited={editedByOthers.get(path) ?? ""}
           {drafts}
           ondeleted={closed}
           {canEdit}
           {opening}
           {handled}
-          onedit={edit}
+          onedit={() => edit()}
           onmissing={() => loadTree({ quietly: true })}
         />
       {:else}
@@ -446,6 +551,24 @@
       {/if}
     </main>
   </div>
+{/if}
+
+{#if warning}
+  <ConfirmDialog
+    title="Someone else is editing this document"
+    confirm="Edit anyway"
+    cancel="Go back"
+    onconfirm={() => {
+      warning = null;
+      void edit(true);
+    }}
+    onclose={() => (warning = null)}
+  >
+    <p>
+      Being edited by {whoSince(warning)}. You can edit it too. If you both change the same place,
+      you will be asked what to keep.
+    </p>
+  </ConfirmDialog>
 {/if}
 
 {#if leavingName}

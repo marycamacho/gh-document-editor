@@ -3,6 +3,7 @@
   import type { AddedAnswer, RepositoriesAnswer, RepositoryView } from "../../../shared/api";
   import * as api from "../lib/api";
   import type { Draft, Drafts } from "../lib/drafts";
+  import { endNotice } from "../lib/notice";
   import { routeTo } from "../lib/route";
   import UnsavedChanges from "./UnsavedChanges.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
@@ -78,6 +79,9 @@
   const refresh = () => attempt(async () => void (answer = await api.refreshRepositories()));
   const signOut = () =>
     attempt(async () => {
+      // While still signed in. Their text is about to be deleted.
+      const edits = unpublished.filter((d) => d.base !== null);
+      await Promise.all(edits.map((d) => endNotice(d.repository, d.path)));
       await api.signOut();
       for (const { repository, path } of unpublished) drafts.remove(repository, path);
       onsignedout("You are signed out.");

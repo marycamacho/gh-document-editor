@@ -90,6 +90,11 @@ export class Drafts {
     this.changed(done);
   }
 
+  /** Names one document's text on this device, the same in every tab. */
+  nameOf(repository: string, path: string): string {
+    return keyOf(this.person, { repository, path });
+  }
+
   get(repository: string, path: string): Draft | null {
     return this.read(keyOf(this.person, { repository, path }));
   }

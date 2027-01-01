@@ -102,8 +102,9 @@ export class GitHubApi {
   /**
    * A file's content, as a stream that is passed on without being read here. The
    * time limit covers GitHub's answer starting, not a slow phone receiving it.
+   * `mayBeFolder`: the address can also be a folder's, which then counts as gone.
    */
-  async raw(path: string): Promise<ApiResult<ReadableStream | null>> {
+  async raw(path: string, mayBeFolder: boolean): Promise<ApiResult<ReadableStream | null>> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     const result = await this.send(path, {
@@ -114,7 +115,7 @@ export class GitHubApi {
     if (!result.ok) return result;
     // For a folder, GitHub ignores the raw format and answers with a list.
     const isFile = result.value.headers.get("Content-Type")?.startsWith("application/vnd.github.raw");
-    return isFile ? { ok: true, value: result.value.body } : { ok: false, reason: "gone" };
+    return isFile || !mayBeFolder ? { ok: true, value: result.value.body } : { ok: false, reason: "gone" };
   }
 
   /** A change. GitHub answers some of them with nothing, and then `value` is undefined. */

@@ -13,6 +13,11 @@ vi.mock("./lib/api", async (original) => ({
   getDocument: vi.fn(),
   canPublish: vi.fn(),
   publish: vi.fn(),
+  getVersion: vi.fn(),
+  getLastChange: vi.fn(),
+  getEditing: vi.fn(),
+  startEditing: vi.fn(),
+  stopEditing: vi.fn(),
 }));
 
 /** Stands in for the text editor, which needs a real browser. */
@@ -47,6 +52,7 @@ const ASKS = "Do you want to save your changes?";
 const KEEPS = "Your changes are not saved";
 const NAMING_ASKS = "Leave and lose your text?";
 const REMINDS = "You have changes that are not saved";
+const CHANGED = "This document changed while you were away";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const version = (text: string) => versionOf(bytes(text));
@@ -157,6 +163,13 @@ beforeEach(() => {
     Promise.resolve(bytes(documents[path] ?? "")),
   );
   vi.mocked(api.canPublish).mockResolvedValue(true);
+  vi.mocked(api.getVersion).mockReset().mockRejectedValue(new api.Problem("Gone.", "document_not_found"));
+  vi.mocked(api.getLastChange).mockReset().mockResolvedValue({
+    name: "Ana", you: false, at: "2027-03-03T12:00:00Z",
+  });
+  vi.mocked(api.getEditing).mockReset().mockResolvedValue([]);
+  vi.mocked(api.startEditing).mockReset().mockResolvedValue({ others: [], alreadyEditing: false });
+  vi.mocked(api.stopEditing).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.publish).mockReset().mockImplementation(async (_, path, text) => {
     documents[path] = text;
     return { version: await version(text) } as never;
@@ -451,7 +464,7 @@ describe("saving after the answer to an earlier save was lost", () => {
     documents["a.md"] = "Theirs\n";
     typeText("A third\n");
     await tap("Save");
-    await shows("Refused: document_changed");
+    await shows(CHANGED);
     expect(documents["a.md"]).toBe("Theirs\n");
     expect(kept("a.md")?.text).toBe("A third\n");
   });
@@ -465,7 +478,7 @@ describe("saving after the answer to an earlier save was lost", () => {
     });
     typeText("A third\n");
     await tap("Save");
-    await shows("Refused: document_changed");
+    await shows(CHANGED);
     expect(documents["a.md"]).toBe("Theirs\n");
     // Once more, and not again and again.
     expect(api.publish).toHaveBeenCalledTimes(3);
@@ -481,13 +494,13 @@ describe("saving after the answer to an earlier save was lost", () => {
     documents["a.md"] = "A second\n";
     typeText("A fourth\n");
     await tap("Save");
-    await shows("Refused: document_changed");
+    await shows(CHANGED);
     expect(documents["a.md"]).toBe("A second\n");
   });
 
   it("shows the message when the document cannot be fetched", async () => {
     await saveAndLoseAnswer();
-    vi.mocked(api.getDocument).mockRejectedValueOnce(code("document_not_found"));
+    vi.mocked(api.getDocument).mockRejectedValue(new api.Problem("Cannot connect.", "no_connection"));
     typeText("A third\n");
     await tap("Save");
     await shows("Refused: document_changed");
@@ -845,5 +858,355 @@ describe("text that the browser cannot keep", () => {
     await editing("other.md");
     expect(shownText()).toBe("Only here\n");
     expect(page()).not.toContain(NAMING_ASKS);
+  });
+});
+
+/** Opens a.md and types, with what the service would do when it has changed. */
+async function typeOver(before: string, mine: string, theirs: string | null) {
+  documents["a.md"] = before;
+  await open(A);
+  await edit("a.md");
+  typeText(mine);
+  if (theirs === null) delete documents["a.md"];
+  else documents["a.md"] = theirs;
+  vi.mocked(api.publish).mockImplementation(async (_, path, text, base) => {
+    const current = documents[path];
+    if (current === undefined && base !== null) throw new api.Problem("Moved.", "document_moved");
+    if (current !== undefined && (await version(current)) !== base) {
+      throw new api.Problem("Changed.", "document_changed");
+    }
+    documents[path] = text;
+    return { version: await version(text) } as never;
+  });
+}
+
+describe("a document that someone else changed meanwhile", () => {
+  const START = "One\n\nTwo\n\nThree\n";
+
+  it("gets both changes when they are in different places, and saves only when asked", async () => {
+    await typeOver(START, "Mine\n\nTwo\n\nThree\n", "One\n\nTwo\n\nTheirs\n");
+    await tap("Save");
+    await shows(CHANGED);
+    expect(page()).toContain("Ana updated it on March 3. Your changes are safe.");
+    await tap("Update my copy");
+    await shows("Your copy is up to date. Your changes don't affect anything Ana changed.");
+    expect(shownText()).toBe("Mine\n\nTwo\n\nTheirs\n");
+    expect(documents["a.md"]).toBe("One\n\nTwo\n\nTheirs\n");
+    expect(kept("a.md")).toMatchObject({
+      text: "Mine\n\nTwo\n\nTheirs\n", base: await version("One\n\nTwo\n\nTheirs\n"),
+    });
+    await tap("Save");
+    await shows(SAVED);
+    expect(documents["a.md"]).toBe("Mine\n\nTwo\n\nTheirs\n");
+    expect(kept("a.md")).toBeNull();
+  });
+
+  it("asks what to keep, one place at a time", async () => {
+    await typeOver(START, "Mine 1\n\nTwo\n\nMine 3\n", "Hers 1\n\nTwo\n\nHers 3\n");
+    await tap("Save");
+    await tap("Update my copy");
+    await shows("You and Ana both changed 2 places. Choose what to keep in each one.");
+    expect(page()).toContain("Place 1 of 2");
+    expect(page()).toContain("Hers 1");
+    expect(page()).not.toContain("Hers 3");
+    expect(button("Save")?.disabled).toBe(true);
+    await tap("Keep Ana's");
+    await shows("Place 2 of 2");
+    await tap("Keep both");
+    await shows("Your copy is up to date.");
+    expect(shownText()).toBe("Hers 1\n\nTwo\n\nMine 3\nHers 3\n");
+    expect(documents["a.md"]).toBe("Hers 1\n\nTwo\n\nHers 3\n");
+  });
+
+  it("leaves the text as it was when the person stops partway", async () => {
+    const mine = "Mine 1\n\nTwo\n\nMine 3\n";
+    await typeOver(START, mine, "Hers 1\n\nTwo\n\nHers 3\n");
+    await tap("Save");
+    await tap("Update my copy");
+    await tap("Keep Ana's");
+    await tap("Stop");
+    await shows(CHANGED);
+    expect(shownText()).toBe(mine);
+    expect(kept("a.md")).toMatchObject({ text: mine, base: await version(START) });
+  });
+
+  it("leaves the text as it was after Not now, and asks again on the next save", async () => {
+    await typeOver(START, "Mine\n", "Hers\n");
+    await tap("Save");
+    await tap("Not now");
+    expect(page()).not.toContain(CHANGED);
+    expect(shownText()).toBe("Mine\n");
+    await tap("Save");
+    await shows(CHANGED);
+    expect(documents["a.md"]).toBe("Hers\n");
+    // Saving cannot work yet, so leaving offers to keep the text.
+    await tap("Close");
+    await shows(KEEPS);
+    await tap("Keep for later");
+    expect(kept("a.md")?.text).toBe("Mine\n");
+  });
+
+  it("is found when the person comes back to changes that are not saved", async () => {
+    keep({ base: await version(START), text: "Mine\n\nTwo\n\nThree\n" });
+    documents["a.md"] = "One\n\nTwo\n\nTheirs\n";
+    vi.mocked(api.getVersion).mockResolvedValue(bytes(START));
+    await open(A);
+    await tap("Continue editing");
+    await shows(CHANGED);
+    expect(api.publish).not.toHaveBeenCalled();
+    await tap("Update my copy");
+    await shows("Your copy is up to date.");
+    expect(api.getVersion).toHaveBeenCalledWith(REPOSITORY, await version(START));
+    expect(shownText()).toBe("Mine\n\nTwo\n\nTheirs\n");
+  });
+
+  it("is found in a tab that the person comes back to after a while", async () => {
+    await typeOver(START, "Mine\n", "Hers\n");
+    const hidden = vi.spyOn(document, "hidden", "get");
+    const clock = vi.spyOn(Date, "now");
+    const begin = Date.now();
+    const away = (ms: number) => {
+      hidden.mockReturnValue(true);
+      document.dispatchEvent(new Event("visibilitychange"));
+      clock.mockReturnValue(begin + ms);
+      hidden.mockReturnValue(false);
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const looks = vi.mocked(api.getDocument).mock.calls.length;
+    clock.mockReturnValue(begin);
+    away(1000);
+    expect(api.getDocument).toHaveBeenCalledTimes(looks);
+    away(10 * 60 * 1000);
+    await shows(CHANGED);
+  });
+
+  it("lets the person choose between whole versions when the start is gone", async () => {
+    keep({ base: "a".repeat(40), text: "Mine\n" });
+    await open(A);
+    await tap("Continue editing");
+    await tap("Update my copy");
+    await shows("You and Ana both changed 1 place.");
+    await tap("Keep mine");
+    await shows("Your copy is up to date.");
+    expect(shownText()).toBe("Mine\n");
+  });
+
+  it("keeps the text when the update cannot be fetched, and can try again", async () => {
+    keep({ base: await version(START), text: "Mine\n" });
+    vi.mocked(api.getVersion).mockRejectedValueOnce(new api.Problem("Cannot connect.", "no_connection"));
+    await open(A);
+    await tap("Continue editing");
+    await tap("Update my copy");
+    await shows("Cannot connect.");
+    expect(shownText()).toBe("Mine\n");
+    await tap("Update my copy");
+    await shows("Place 1 of 1");
+  });
+
+  it("does not name the person when the other version is their own", async () => {
+    vi.mocked(api.getLastChange).mockResolvedValue({ name: "A Writer", you: true, at: null });
+    await typeOver(START, "Mine\n\nTwo\n\nThree\n", "Phone\n\nTwo\n\nThree\n");
+    await tap("Save");
+    await shows("You saved another version of it.");
+    await tap("Update my copy");
+    await tap("Keep the saved version");
+    await shows("It is the same as the saved version.");
+    expect(kept("a.md")).toBeNull();
+  });
+});
+
+describe("a document that was moved, renamed or deleted meanwhile", () => {
+  const gone = () =>
+    vi.mocked(api.getDocument).mockRejectedValue(new api.Problem("Not here.", "document_not_found"));
+
+  it("can be saved as a new document", async () => {
+    await typeOver("One\n", "Mine\n", null);
+    await tap("Save");
+    await shows("It was moved, renamed or deleted while you were away.");
+    await tap("Save as a new document");
+    const name = await vi.waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>("form input");
+      expect(input).not.toBeNull();
+      return input!;
+    });
+    name.value = "new.md";
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+    await tap("Use this name");
+    await editing("new.md");
+    expect(kept("a.md")).toBeNull();
+    await tap("Save");
+    await shows(SAVED);
+    expect(documents).toEqual({ "b.md": "B first\n", "new.md": "Mine\n" });
+  });
+
+  it("is found when the person comes back, who can keep the text for later", async () => {
+    keep({ base: "a".repeat(40), text: "Mine\n" });
+    gone();
+    await open(A);
+    await tap("Continue editing");
+    await shows("This document is no longer here");
+    await tap("Keep for later");
+    await vi.waitFor(() => expect(document.querySelector("section[aria-label^=Editing]")).toBeNull());
+    expect(kept("a.md")?.text).toBe("Mine\n");
+  });
+});
+
+describe("who is editing", () => {
+  const ana = (path = "a.md") => ({ path, name: "Ana", since: Date.parse("2027-01-01T10:00:00Z") });
+  const starts = () => vi.mocked(api.startEditing).mock.calls;
+
+  it("is shown in the tree and on the document", async () => {
+    vi.mocked(api.getEditing).mockResolvedValue([ana()]);
+    await open(A);
+    await vi.waitFor(() =>
+      expect(document.querySelector("nav a")?.textContent).toContain("Being edited by Ana since"),
+    );
+    expect(document.querySelector("article")?.textContent).toContain("Being edited by Ana since");
+    await goTo(B);
+    await shows("B first");
+    expect(document.querySelector("article")?.textContent).not.toContain("Being edited");
+  });
+
+  it("is a warning on Edit, with a way back and a way on", async () => {
+    vi.mocked(api.startEditing).mockImplementation((_, path, anyway) =>
+      Promise.resolve({ others: anyway ? [] : [ana(path)], alreadyEditing: false }),
+    );
+    await open(A);
+    await tap("Edit");
+    await shows("Someone else is editing this document");
+    await tap("Go back");
+    await vi.waitFor(() => expect(page()).not.toContain("Someone else is editing"));
+    expect(document.querySelector("section[aria-label^=Editing]")).toBeNull();
+    await tap("Edit");
+    await tap("Edit anyway");
+    await editing("a.md");
+    expect(starts().map(([, , anyway]) => anyway)).toEqual([false, false, true]);
+  });
+
+  it("does not stop anyone from editing when it cannot be stored or read", async () => {
+    const down = new api.Problem("Down.", "unexpected");
+    vi.mocked(api.getEditing).mockRejectedValue(down);
+    vi.mocked(api.startEditing).mockRejectedValue(down);
+    await open(A);
+    await edit("a.md");
+    typeText("A second\n");
+    await tap("Save");
+    await shows(SAVED);
+    expect(page()).not.toContain("Down.");
+  });
+
+  it("ends when the person leaves without a change, and not when their text is kept", async () => {
+    await open(A);
+    await edit("a.md");
+    await goTo(B);
+    await vi.waitFor(() => expect(api.stopEditing).toHaveBeenCalledWith(REPOSITORY, "a.md"));
+
+    await edit("b.md");
+    typeText("B second\n");
+    window.dispatchEvent(new Event("offline"));
+    await goTo(A);
+    await tap("Keep for later");
+    await shows("A first");
+    expect(api.stopEditing).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event("online"));
+  });
+
+  it("stays when the person was already editing on another device", async () => {
+    vi.mocked(api.startEditing).mockResolvedValue({ others: [], alreadyEditing: true });
+    await open(A);
+    await edit("a.md");
+    await goTo(B);
+    await shows("B first");
+    expect(api.stopEditing).not.toHaveBeenCalled();
+  });
+
+  it("ends when the changes are deleted", async () => {
+    await open(A);
+    await edit("a.md");
+    typeText("A second\n");
+    await goTo(B);
+    await tap("Don't save");
+    await vi.waitFor(() => expect(api.stopEditing).toHaveBeenCalledWith(REPOSITORY, "a.md"));
+  });
+
+  it("starts again when the person types after a save", async () => {
+    await open(A);
+    await edit("a.md");
+    typeText("A second\n");
+    expect(starts()).toHaveLength(1);
+    await tap("Save");
+    await shows(SAVED);
+    typeText("A third\n");
+    await vi.waitFor(() => expect(starts()).toHaveLength(2));
+    expect(starts()[1]).toEqual([REPOSITORY, "a.md", true]);
+  });
+});
+
+describe("the same document in two tabs", () => {
+  /** The browser's locks, which its tabs share. */
+  let locks: Set<string>;
+  beforeEach(() => {
+    locks = new Set();
+    const request = async (
+      name: string, _: unknown, use: (lock: object | null) => Promise<void> | void,
+    ) => {
+      if (locks.has(name)) return use(null);
+      locks.add(name);
+      try {
+        await use({});
+      } finally {
+        locks.delete(name);
+      }
+    };
+    Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "locks");
+  });
+
+  it("can be edited in one of them, and the other one's text stays", async () => {
+    const name = drafts().nameOf(REPOSITORY, "a.md");
+    locks.add(name);
+    keep({ base: await version("A first\n"), text: "Other tab\n" });
+    await open(A);
+    await tap("Continue editing");
+    await shows("You are already editing this document in another tab of this browser.");
+    expect(kept("a.md")?.text).toBe("Other tab\n");
+    expect(api.startEditing).not.toHaveBeenCalled();
+    locks.delete(name);
+    await tap("Continue editing");
+    await editing("a.md");
+    expect(shownText()).toBe("Other tab\n");
+  });
+
+  it("can be edited in the other one after this one closes it", async () => {
+    await open(A);
+    await edit("a.md");
+    expect(locks.size).toBe(1);
+    await goTo(B);
+    await vi.waitFor(() => expect(locks.size).toBe(0));
+  });
+
+  it("is free again when the editor could not open", async () => {
+    vi.mocked(api.getDocument).mockResolvedValue(new Uint8Array([0xff]));
+    await open(A);
+    await tap("Edit");
+    await shows("not saved as UTF-8");
+    await vi.waitFor(() => expect(locks.size).toBe(0));
+  });
+
+  it("gives a new document a name that the other one does not use", async () => {
+    locks.add(drafts().nameOf(REPOSITORY, "goals.md"));
+    await open(HOME);
+    await tap("New document");
+    const title = await vi.waitFor(() => {
+      const input = document.querySelector<HTMLInputElement>("form input");
+      expect(input).not.toBeNull();
+      return input!;
+    });
+    title.value = "Goals";
+    title.dispatchEvent(new Event("input", { bubbles: true }));
+    await tap("Start writing");
+    await shows("A document with this name is already in this folder.");
   });
 });

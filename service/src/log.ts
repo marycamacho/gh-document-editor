@@ -9,6 +9,7 @@ export type LogEvent =
   | "github_sign_in_refused"
   | "github_token_does_not_expire"
   | "publish_refused"
+  | "editing_notice_left"
   | "temporary_branch_left"
   | "repository_list_too_large"
   | "session_unreadable"

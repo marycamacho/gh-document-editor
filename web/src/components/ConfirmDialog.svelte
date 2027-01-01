@@ -5,6 +5,7 @@
     title,
     confirm,
     primary = null,
+    cancel = "Cancel",
     onconfirm,
     onclose,
     children,
@@ -14,6 +15,7 @@
     confirm: string;
     /** A safer choice, shown first. The dialog stays open while it is `busy`. */
     primary?: { label: string; busy: boolean; choose: () => void } | null;
+    cancel?: string;
     onconfirm: () => void;
     onclose: () => void;
     children: Snippet;
@@ -40,7 +42,7 @@
         >{confirm}</button
       >
     {/if}
-    <button class="button secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
+    <button class="button secondary" type="button" onclick={() => dialog.close()}>{cancel}</button>
     {#if !primary}
       <button class="button danger" type="button" onclick={accept}>{confirm}</button>
     {/if}

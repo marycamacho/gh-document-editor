@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProblemAnswer, TreeAnswer } from "../../shared/api";
+import type { ChangeAnswer, ProblemAnswer, TreeAnswer } from "../../shared/api";
 import { type Answer, Browser, mockGitHub, tokenAnswer } from "./helpers";
 
 const NOT_FOUND: Answer = { json: { message: "Not Found" }, status: 404 };
@@ -11,6 +11,9 @@ let github: {
   tree: Answer;
   /** By path in the repository, still encoded as it was sent. */
   files: Record<string, Answer>;
+  /** By git's identifier for the content. */
+  versions: Record<string, Answer>;
+  commits: Answer;
   repository: Answer;
   push: boolean;
 };
@@ -24,6 +27,8 @@ beforeEach(() => {
   github = {
     tree: tree(),
     files: {},
+    versions: {},
+    commits: { json: [] },
     repository: { json: { default_branch: "main" } },
     push: true,
   };
@@ -40,6 +45,7 @@ beforeEach(() => {
       }
       if (url.pathname === "/user/installations/1/repositories") {
         const handbook = {
+          id: 100,
           name: "handbook",
           owner: { login: "team" },
           default_branch: "main",
@@ -59,6 +65,13 @@ beforeEach(() => {
         expect(request.headers.get("Accept")).toBe("application/vnd.github.raw+json");
         return github.files[contents[1]!] ?? NOT_FOUND;
       }
+      const blob = /^\/repos\/team\/handbook\/git\/blobs\/(.*)$/.exec(url.pathname);
+      if (blob) return github.versions[blob[1]!] ?? NOT_FOUND;
+      if (url.pathname === "/repos/team/handbook/commits") {
+        expect(url.searchParams.get("sha")).toBe("refs/heads/main");
+        expect(url.searchParams.get("path")).toBe("docs/a & b.md");
+        return github.commits;
+      }
       return undefined;
     },
   }));
@@ -73,6 +86,12 @@ const listDocuments = (browser: Browser, repository = "team/handbook") =>
   browser.request(`/api/tree?${new URLSearchParams({ repository }).toString()}`);
 const read = (browser: Browser, path: string, repository = "team/handbook") =>
   browser.request(`/api/document?${new URLSearchParams({ repository, path }).toString()}`);
+const readVersion = (browser: Browser, version: string, repository = "team/handbook") =>
+  browser.request(
+    `/api/document/version?${new URLSearchParams({ repository, version }).toString()}`,
+  );
+const readChange = (browser: Browser, path: string, repository = "team/handbook") =>
+  browser.request(`/api/document/change?${new URLSearchParams({ repository, path }).toString()}`);
 const problemIn = async (response: Response) => (await response.json<ProblemAnswer>()).error;
 
 describe("the list of documents", () => {
@@ -205,6 +224,69 @@ describe("reading a document", () => {
   });
 });
 
+describe("an earlier version of a document", () => {
+  const VERSION = "a".repeat(40);
+
+  it("is passed on exactly as it was, and never as HTML", async () => {
+    github.versions[VERSION] = { text: "One\r\n<script>\n" };
+    const response = await readVersion(await signedIn(), VERSION);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(await response.text()).toBe("One\r\n<script>\n");
+  });
+
+  it("is reported as missing when GitHub does not have it", async () => {
+    const response = await readVersion(await signedIn(), VERSION);
+    expect(await problemIn(response)).toBe("document_not_found");
+  });
+
+  it.each(["", "main", "../trees/main", "A".repeat(40), "a".repeat(41)])(
+    "refuses the version %j without asking GitHub",
+    async (version) => {
+      const browser = await signedIn();
+      await browser.request("/api/repositories");
+      const before = calls.length;
+      expect(await problemIn(await readVersion(browser, version))).toBe("document_not_found");
+      expect(calls.length).toBe(before);
+    },
+  );
+});
+
+describe("the last change to a document", () => {
+  const PATH = "docs/a & b.md";
+  const commit = (id: number | null, name = "Ana"): Answer => ({
+    json: [
+      {
+        commit: { author: { name }, committer: { date: "2027-03-03T10:00:00Z" } },
+        author: id === null ? null : { id, login: "ana" },
+      },
+    ],
+  });
+  const change = async () =>
+    (await readChange(await signedIn(), PATH)).json<ChangeAnswer>();
+
+  it("says who made it and when", async () => {
+    github.commits = commit(8);
+    expect(await change()).toEqual({ name: "Ana", you: false, at: "2027-03-03T10:00:00Z" });
+  });
+
+  it("says when it was the person who asks", async () => {
+    github.commits = commit(7);
+    expect(await change()).toMatchObject({ you: true });
+  });
+
+  it("works for a change that has no GitHub account or name", async () => {
+    github.commits = commit(null, "");
+    expect(await change()).toMatchObject({ name: null, you: false });
+  });
+
+  it("says when there is none, and refuses other files", async () => {
+    const browser = await signedIn();
+    expect(await problemIn(await readChange(browser, PATH))).toBe("document_not_found");
+    expect(await problemIn(await readChange(browser, ".env"))).toBe("path_not_allowed");
+  });
+});
+
 describe.each([
   ["the list of documents", (browser: Browser) => listDocuments(browser)],
   ["reading a document", (browser: Browser) => read(browser, "README.md")],
@@ -263,6 +345,8 @@ it("refuses a repository that is not in the person's list, without asking GitHub
   for (const response of [
     await listDocuments(browser, "team/private"),
     await read(browser, "README.md", "team/private"),
+    await readVersion(browser, "a".repeat(40), "team/private"),
+    await readChange(browser, "README.md", "team/private"),
   ]) {
     expect(await problemIn(response)).toBe("repository_not_found");
   }

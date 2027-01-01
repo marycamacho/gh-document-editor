@@ -28,3 +28,6 @@ export function markedFolder(path: string): string | null {
   const folder = path.slice(0, -FOLDER_MARKER.length - 1);
   return isPlainPath(folder) ? folder : null;
 }
+
+/** Git's identifier for some content. */
+export const VERSION = /^([0-9a-f]{40}|[0-9a-f]{64})$/;
