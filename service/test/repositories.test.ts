@@ -547,25 +547,32 @@ describe("when one repository or installation fails", () => {
     );
   });
 
-  it("stops asking when more fail than one request can check", async () => {
+  it("stops waiting on GitHub after a few unanswered checks in a row, and the asking ends", async () => {
     github.install(
       ...Array.from({ length: 60 }, (_, i) => repo(`broken-${i}`, { rulesAnswer: broken })),
     );
     github.install(repo("handbook"));
     const browser = await signedIn();
-    let body = { checking: true, incomplete: false, repositories: [] as { name: string }[] };
-    let requests = 0;
-    while (body.checking && requests < 10) {
-      body = await (await browser.request("/api/repositories")).json();
-      requests++;
-    }
-    expect(body).toEqual({
-      repositories: [{ owner: "team", name: "handbook", access: "write" }],
-      checking: false,
-      incomplete: true,
-    });
-    expect(requests).toBeLessThan(5);
-    expect(calls.filter((c) => c.startsWith("/repos/team/broken-0/"))).toHaveLength(1);
+    const body = await (await browser.request("/api/repositories")).json();
+    expect(body).toEqual({ repositories: [], checking: false, incomplete: true });
+    expect(calls.filter((c) => c.includes("/rules/branches/"))).toHaveLength(3);
+
+    // Once GitHub answers again, Refresh checks them all.
+    for (const r of github.installations[0]!.repos) delete r.rulesAnswer;
+    await browser.post("/api/repositories/refresh");
+    expect(await fullList(browser)).toHaveLength(61);
+  });
+
+  it("keeps checking after an answer that is refused rather than missing", async () => {
+    const refused: Answer = {
+      json: { message: "Resource not accessible by integration" },
+      status: 403,
+    };
+    github.install(
+      ...Array.from({ length: 5 }, (_, i) => repo(`refused-${i}`, { rulesAnswer: refused })),
+      repo("zz-handbook"),
+    );
+    expect(await names(await signedIn())).toEqual(["zz-handbook"]);
   });
 
   it("says GitHub is asking us to slow down when it does so without the usual signs", async () => {
@@ -685,6 +692,28 @@ describe("adding repositories", () => {
     expect(body.added.map((r) => r.name)).not.toContain("handbook");
   });
 
+  it("still reports a repository that cannot be used after GitHub asked us to slow down", async () => {
+    const id = github.install(repo("handbook"));
+    const browser = await signedIn();
+    await list(browser);
+    const reviewed = repo("reviewed", {
+      rulesets: [pr(1)],
+      rulesAnswer: { json: { message: "API rate limit exceeded" }, status: 429 },
+    });
+    github.installations[0]!.repos.push(repo("notes"), reviewed);
+    await browser.post("/api/repositories/refresh");
+    expect((await added(browser, id)).status).toBe(429);
+
+    // The person tries again later, with a Refresh first as the page does.
+    delete reviewed.rulesAnswer;
+    await browser.post("/api/repositories/refresh");
+    expect(await fullyAdded(browser, id)).toMatchObject({
+      known: true,
+      added: [{ name: "notes" }],
+      unusable: [{ name: "reviewed" }],
+    });
+  });
+
   it("reports everything as available when there was no earlier list", async () => {
     // The person signed in after coming back from GitHub.
     const id = github.install(repo("handbook"), repo("notes"));
@@ -746,6 +775,27 @@ describe("a list replaced while a slower request is still working", () => {
 
     const after = await fullList(browser);
     expect(after.map((r) => r.name)).toContain("zz-added");
+  });
+});
+
+describe("two Refreshes at once", () => {
+  it("keep the one that fetched last, whichever finishes last", async () => {
+    github.install(...Array.from({ length: 30 }, (_, i) => repo(`doc-${i}`)));
+    const browser = await signedIn();
+    const other = new Browser(newVisitor());
+    other.cookies.set(SESSION_COOKIE, browser.cookies.get(SESSION_COOKIE)!);
+
+    // The first Refresh is still checking rules when the second one fetches a
+    // newer list and finishes first.
+    const slow = github.installations[0]!.repos[0]!;
+    slow.whileCheckingRules = async () => {
+      slow.whileCheckingRules = undefined;
+      github.installations[0]!.repos.push(repo("zz-added"));
+      await other.post("/api/repositories/refresh");
+    };
+    await browser.post("/api/repositories/refresh");
+
+    expect((await fullList(browser)).map((r) => r.name)).toContain("zz-added");
   });
 });
 

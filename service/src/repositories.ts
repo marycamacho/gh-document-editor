@@ -30,6 +30,12 @@ export interface Repository {
   installationId: number;
   /** Where its owner or an admin can remove Wordwell from it on GitHub. */
   installationUrl: string;
+  /**
+   * New since an earlier list, and not yet reported after adding on GitHub.
+   * Stays set across Refreshes until the report, so a slow-down in between
+   * cannot lose the news that a repository cannot be used.
+   */
+  unreported?: boolean;
 }
 
 /** The list kept with a session. */
@@ -40,10 +46,10 @@ export interface RepositoryList {
   /** Some installations could not be read, so some repositories may be missing. */
   incomplete: boolean;
   /**
-   * The repositories in the list this one replaced, or null if there was none.
-   * Tells what is new after someone adds repositories on GitHub.
+   * Whether this list replaced an earlier one in the session. Without one,
+   * Wordwell cannot tell which repositories are new.
    */
-  before: string[] | null;
+  hadEarlier: boolean;
 }
 
 /**
@@ -332,6 +338,13 @@ export async function apiProblemResponse(
 const CHECK_COST = 2;
 
 /**
+ * Each unanswered call can wait 10 seconds. After this many in a row, GitHub is
+ * taken to be having trouble and the rest are marked failed, so one request
+ * stays short and the asking still ends.
+ */
+const UNAVAILABLE_IN_A_ROW = 3;
+
+/**
  * Runs the rules check on the unchecked repositories in `list` that `include`
  * picks, as far as this request's GitHub budget allows. Updates `list` in place.
  * A repository GitHub says the person can no longer open is dropped. One GitHub
@@ -343,9 +356,16 @@ async function checkRules(
   list: Repository[],
   include: (r: Repository) => boolean = () => true,
 ): Promise<{ pending: boolean } | Response> {
-  for (const repository of list.filter((r) => r.status === "unchecked" && include(r))) {
+  const toCheck = list.filter((r) => r.status === "unchecked" && include(r));
+  let unavailableInARow = 0;
+  for (const repository of toCheck) {
+    if (unavailableInARow >= UNAVAILABLE_IN_A_ROW) {
+      repository.status = "failed";
+      continue;
+    }
     if (context.github.remaining < CHECK_COST) return { pending: true };
     const allowed = await publishingAllowed(context.github, repository);
+    unavailableInARow = !allowed.ok && allowed.reason === "unavailable" ? unavailableInARow + 1 : 0;
     if (allowed.ok) {
       repository.status = allowed.value ? "usable" : "unusable";
       if (allowed.value) {
@@ -371,28 +391,33 @@ interface Loaded {
   fresh: boolean;
 }
 
-/** The list kept with the session, or a new one from GitHub when `refresh` is set or there is none. */
+/**
+ * The list kept with the session, or a new one from GitHub when `refresh` is
+ * set or there is none. A new list is saved straight away, so of two Refreshes
+ * the one that fetched last wins, and neither's later checks can undo it.
+ */
 async function loadList(context: SignedInContext, refresh: boolean): Promise<Loaded | Response> {
   const stored = await context.session.repositoryList();
   if (stored && !refresh) return { list: stored, fresh: false };
   const fetched = await fetchRepositories(context.github);
   if (!fetched.ok) return apiProblemResponse(fetched.reason, context);
-  return {
-    list: {
-      version: crypto.randomUUID(),
-      ...fetched.value,
-      before: stored ? stored.repositories.map(key) : null,
-    },
-    fresh: true,
+  const earlier = new Map(stored?.repositories.map((r) => [key(r), r]));
+  for (const repository of fetched.value.repositories) {
+    const previous = earlier.get(key(repository));
+    repository.unreported = stored ? (previous ? previous.unreported === true : true) : false;
+  }
+  const list: RepositoryList = {
+    version: crypto.randomUUID(),
+    ...fetched.value,
+    hadEarlier: stored !== null,
   };
+  await context.session.saveRepositoryList(list, null);
+  return { list, fresh: true };
 }
 
-/**
- * A fresh list replaces whatever is stored. Check results are saved only onto
- * the list they came from, so a slow request cannot undo a newer Refresh.
- */
-function saveList(context: SignedInContext, { list, fresh }: Loaded): Promise<void> {
-  return context.session.saveRepositoryList(list, fresh ? null : list.version);
+/** Saves check results, only onto the list they came from, so a slow request cannot undo a newer Refresh. */
+function saveList(context: SignedInContext, { list }: Loaded): Promise<void> {
+  return context.session.saveRepositoryList(list, list.version);
 }
 
 /** Whether some repositories could not be listed or checked. */
@@ -422,26 +447,34 @@ async function listRepositories(context: SignedInContext, refresh: boolean): Pro
  * Where GitHub sends the person after they add repositories to Wordwell (the
  * GitHub App's Setup URL). GitHub's installation number is not trusted: it must
  * be one of this person's own, from GitHub's answer to their own token. The web
- * app refreshes the list first. Only repositories that were not in the list
- * before that refresh are reported. With no earlier list, `known` is false and
- * every repository in the installation is reported.
+ * app refreshes the list first. Only repositories not yet reported are
+ * reported, once their check is done. With no earlier list, `known` is false
+ * and every repository in the installation is reported.
  */
 async function addedRepositories(context: SignedInContext): Promise<Response> {
   const id = context.url.searchParams.get("installation_id") ?? "";
   if (!/^\d{1,15}$/.test(id)) return problem("installation_not_found");
   const loaded = await loadList(context, false);
   if (loaded instanceof Response) return loaded;
-  const { repositories, before } = loaded.list;
+  const { repositories, hadEarlier } = loaded.list;
   const inInstallation = (r: Repository) => r.installationId === Number(id);
   if (!repositories.some(inInstallation)) return problem("installation_not_found");
 
   const checked = await checkRules(context, repositories, inInstallation);
+  if (checked instanceof Response) {
+    await saveList(context, loaded);
+    return checked;
+  }
+  const fresh = repositories.filter((r) => inInstallation(r) && (!hadEarlier || r.unreported));
+  // The web app shows the last answer, once checking is done. Only then are
+  // these reported. Any whose check failed wait for a later report.
+  if (!checked.pending) {
+    for (const r of fresh)
+      if (r.status === "usable" || r.status === "unusable") r.unreported = false;
+  }
   await saveList(context, loaded);
-  if (checked instanceof Response) return checked;
-  const earlier = new Set(before ?? []);
-  const fresh = repositories.filter((r) => inInstallation(r) && !earlier.has(key(r)));
   return Response.json({
-    known: before !== null,
+    known: hadEarlier,
     added: fresh.filter((r) => r.status === "usable").map(view),
     unusable: fresh
       .filter((r) => r.status === "unusable")

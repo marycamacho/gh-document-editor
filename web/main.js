@@ -73,7 +73,8 @@ function item(text, detail) {
   return li;
 }
 
-function showRepositories(list) {
+/** `incomplete`: some could not be checked, so "no repositories yet" would be wrong. */
+function showRepositories(list, incomplete) {
   repositoryList.replaceChildren(
     ...list.map((repository) => {
       if (repository.access === "write") return item(`${repository.owner}/${repository.name}`);
@@ -83,7 +84,7 @@ function showRepositories(list) {
       return item(`${repository.owner}/${repository.name}`, state);
     }),
   );
-  noRepositories.hidden = list.length > 0;
+  noRepositories.hidden = list.length > 0 || incomplete;
 }
 
 /** Shows the list. Returns the problem's message if it could not be loaded, or null. */
@@ -93,7 +94,7 @@ async function loadRepositories(first) {
   try {
     const body = await untilChecked(first, () => ask("/api/repositories"));
     repositoriesStatus.textContent = body.incomplete ? NOT_ALL_CHECKED : "";
-    showRepositories(body.repositories);
+    showRepositories(body.repositories, body.incomplete);
     return null;
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
