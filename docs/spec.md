@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting and sign-in are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, and browsing and reading are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -38,7 +38,7 @@ Not in version 1.0:
 - Reviews or approvals. Wordwell uses a pull request only where a repository requires one, and merges it at once (section 3.3).
 - Drafts. A document is either published or not. A group that wants drafts can keep them in a folder or put "draft" in the name.
 - Two people typing in the same document at the same time.
-- Images (section 4.10), and any file type other than markdown (`.md`) documents.
+- Images (section 4.10), and any file type other than markdown documents (names ending in `.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn` or `.mdwn`, in any letter case).
 - Publishing while offline.
 - Installed phone apps and an updated desktop app. They come later (section 9).
 
@@ -121,7 +121,7 @@ The person taps **Sign in with GitHub** and approves the app once. They return s
 - The repository shows as a tree of folders and documents. A filter box narrows it by name.
 - Tapping a document shows it as a formatted page. Where the document has an image, the page shows the image's description and says that images are not shown yet.
 - Mermaid diagrams, which are written as text in the document, show as diagrams. If one cannot be drawn, the page shows its text and says so. In the editor they are edited as text, and Preview shows the diagram.
-- A link to another document in the repository opens it in the app. Other links open in a new browser tab.
+- A link to another document in the repository opens it in the app. Other links open in a new browser tab. A link to a file the app does not show opens that file on GitHub.
 - On a phone, the tree and the document are separate screens. On a wide screen they sit side by side.
 
 ### 4.3 Edit and publish a document
@@ -220,6 +220,8 @@ When a document or folder is renamed or moved, the app updates:
 - links and images inside the moved documents
 - links to them in other documents
 
+An image here is the markdown that points to an image file in the repository. Showing images in documents comes after version 1.0 (section 4.10).
+
 It changes only the link address, and only when the address points to a file that exists in the repository. Links it cannot work out are left alone and listed for the person. The move and the link updates are published together as one change.
 
 Unpublished text on someone's device is not changed.
@@ -283,6 +285,7 @@ It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 out
 | Check that the person can still publish, when they start a change | `GET /repos/{o}/{r}` for `permissions.push` and `archived`, and `refUpdateRule` in GraphQL for `viewerCanPush`, so branch protection that now leaves them out is caught too |
 | Tree | `GET /repos/{o}/{r}/git/trees/{sha}?recursive=1` |
 | Read a document | `GET /repos/{o}/{r}/contents/{path}` in the raw format. The default format has no content for files over 1 MB |
+| Tell a missing document from lost access | `GET /repos/{o}/{r}`, when GitHub answers 404 for the tree or a document. If the default branch has changed, the person is asked to tap Refresh |
 | Check for a newer version | `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
 | Get the version an edit started from | `GET /repos/{o}/{r}/git/blobs/{sha}` |
 | Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action |
@@ -310,7 +313,7 @@ Requests:
 - Every route that changes something checks the request origin and requires a custom header, which blocks requests forged by other sites.
 - Every route except sign-in checks that the repository is in the person's list before it calls GitHub.
 - Every change is refused by the service if the repository is read-only for the person or cannot be used (section 3.3).
-- The service checks every path. A path must not contain `..`, and no part may start with a dot. It must end in `.md`. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
+- The service checks every path. No part of a path may be empty or start with a dot. This also refuses `..`, which means "the folder above". Two dots inside a name, as in `notes..md`, are allowed. It must end in one of the markdown endings in section 2. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
 - The app writes only to the default branch, and to temporary branches named `wordwell/<random>` for pull requests, which it deletes once merged or refused. It never forces a change.
 - Who is editing is shown only to people who can open that repository.
 - Requests are rate limited.
@@ -344,6 +347,7 @@ Operations:
 |---|---|
 | Session expired | The sign-in screen. Their text is restored after sign-in |
 | Access to a repository removed | "You no longer have access to this repository." It leaves the list |
+| Document no longer there, for example from an old link | "This document is no longer here. It may have been moved, renamed or deleted." The tree is updated |
 | Adding a repository | Before GitHub opens: "You need to be an owner or admin of the repository to add it." |
 | Repository cannot be used | When it is added: "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.", with a link to remove it on GitHub. It never appears in the list and cannot be opened |
 | Not an owner or admin, so GitHub sent a request instead | "GitHub sent your request to the organization's owners. The repository appears here after they add it." |
@@ -379,21 +383,21 @@ The web app comes first. Installed apps are planned after it, and should share i
 Done:
 
 - [#1](https://github.com/marycamacho/gh-document-editor/issues/1) Service base: hosting, sign-in and automated checks
+- [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Repository list and adding a repository
+- [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
 
 First, so that people can start using it:
 
-1. [#2](https://github.com/marycamacho/gh-document-editor/issues/2) Repository list and adding a repository
-2. [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
-3. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
-4. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
-5. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Installable app and user guide
-6. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+1. [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
+2. [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
+3. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Installable app and user guide
+4. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
 
 Then, to complete version 1.0.0:
 
-7. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
-8. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
-9. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+5. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
+6. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
+7. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
 
@@ -417,11 +421,12 @@ Any time after #9:
 10. **Installed apps.** The desktop app is kept and brought up to date after the web app is in use. *Changed January 1, 2027.*
 11. **Publishing.** To the default branch, directly, or through a pull request that Wordwell opens and merges at once where the repository requires one. *Added December 31. Changed January 1, 2027.*
 12. **Repositories with rules that prevent publishing.** Repositories that require approvals or passing checks, or that otherwise stop both ways of publishing, are not supported. They never appear in the list and cannot be opened, even to read. Where branch protection only limits who can publish, the people it leaves out can read but not edit. The app shows the reason when the repository is added: it has rules that prevent auto-publishing. *Added December 31. Changed January 1, 2027.*
-18. **Adding a repository.** Owners and admins of a repository can add it, as GitHub allows. It starts in Wordwell, which says an owner or admin is needed and opens GitHub. GitHub sends the person back, and Wordwell checks the rules then. *Added January 1, 2027.*
-19. **When a publish cannot be done.** The text is kept, and the person gets a message to copy and send to an owner or admin of the repository, saying what Wordwell needs and what they can do. *Added January 1, 2027.*
-20. **Read-only access.** The app knows each person's permissions. A repository they cannot publish to is marked "Read-only" in the list and on its screens, which offer no way to change it. The app checks again with GitHub when they start a change. *Added January 1, 2027.*
 13. **Repository settings file.** None. *Added December 31.*
 14. **Drafts.** None. Text that is not published stays on the person's device. *Added December 31.*
 15. **A document that changed in the meantime.** The person updates their copy and chooses only where both changed the same place. *Added December 31.*
 16. **Diagrams.** Mermaid diagrams show in documents from the first release. *Added January 1, 2027.*
 17. **The word for a repository.** The app says "repository", as GitHub does. It no longer calls them libraries. It is the only git word the app uses: branch, commit, merge, pull request and the others stay out (section 2). The message for a repository that cannot be used (section 8) also says "pull requests", because the owner or admin reading it needs to know which rule to change. *Added January 1, 2027.*
+18. **Adding a repository.** Owners and admins of a repository can add it, as GitHub allows. It starts in Wordwell, which says an owner or admin is needed and opens GitHub. GitHub sends the person back, and Wordwell checks the rules then. *Added January 1, 2027.*
+19. **When a publish cannot be done.** The text is kept, and the person gets a message to copy and send to an owner or admin of the repository, saying what Wordwell needs and what they can do. *Added January 1, 2027.*
+20. **Read-only access.** The app knows each person's permissions. A repository they cannot publish to is marked "Read-only" in the list and on its screens, which offer no way to change it. The app checks again with GitHub when they start a change. *Added January 1, 2027.*
+21. **Markdown file endings.** Every ending GitHub treats as markdown is shown and opened. New documents are named with `.md`. *Added January 1, 2027.*

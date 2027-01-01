@@ -3,12 +3,17 @@
  * check that a repository is in the person's list (spec sections 3.1 to 3.3
  * and 5.4).
  */
+import type {
+  Access,
+  AddedAnswer,
+  RepositoriesAnswer,
+  RepositoryView,
+} from "../../shared/api";
 import type { ApiProblem, ApiResult, GitHubApi } from "./github-api";
 import { clearCookie, problem, SESSION_COOKIE } from "./http";
 import { log } from "./log";
-import type { Route, SignedInContext } from "./router";
+import type { RepositoryContext, Route, SignedInContext } from "./router";
 
-export type Access = "read" | "write";
 /**
  * `unchecked` until the rules check has run for this repository.
  * `failed` when GitHub gave no usable answer for it. It is not listed or opened,
@@ -52,18 +57,13 @@ export interface RepositoryList {
   hadEarlier: boolean;
 }
 
-/**
- * What the web app receives. Only usable repositories are ever sent, so there
- * is no status, and the default branch stays on the service.
- */
-export interface RepositoryView {
-  owner: string;
-  name: string;
-  access: Access;
-}
-
-const view = ({ owner, name, access }: Repository): RepositoryView => ({ owner, name, access });
+/** What the web app receives. The status and the default branch stay on the service. */
+export const view = ({ owner, name, access }: Repository): RepositoryView => ({ owner, name, access });
 const key = (r: { owner: string; name: string }) => `${r.owner}/${r.name}`.toLowerCase();
+
+/** The repository's address in GitHub's API. */
+export const repositoryPath = ({ owner, name }: Repository) =>
+  `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
 
 const PAGE_SIZE = 100;
 
@@ -273,10 +273,9 @@ export async function publishingAllowed(
   repository: Repository,
 ): Promise<ApiResult<Allowed | null>> {
   const { owner, name, defaultBranch } = repository;
-  const repo = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
   const rules = await allPages(
     github,
-    `${repo}/rules/branches/${encodeURIComponent(defaultBranch)}`,
+    `${repositoryPath(repository)}/rules/branches/${encodeURIComponent(defaultBranch)}`,
     (body: RulesetRule[]) => body,
   );
   // Rulesets on a private repository need a paid GitHub plan. Without one it
@@ -327,6 +326,7 @@ export async function apiProblemResponse(
       log("repository_list_too_large");
       return problem("too_many_repositories");
     case "gone":
+    case "conflict":
     case "plan_required":
     case "forbidden":
     case "unavailable":
@@ -440,7 +440,7 @@ async function listRepositories(context: SignedInContext, refresh: boolean): Pro
     repositories: repositories.filter((r) => r.status === "usable").map(view),
     checking: checked.pending,
     incomplete: incomplete(loaded.list),
-  });
+  } satisfies RepositoriesAnswer);
 }
 
 /**
@@ -481,7 +481,7 @@ async function addedRepositories(context: SignedInContext): Promise<Response> {
       .map(({ owner, name, installationUrl }) => ({ owner, name, removeUrl: installationUrl })),
     checking: checked.pending,
     incomplete: fresh.some((r) => r.status === "failed"),
-  });
+  } satisfies AddedAnswer);
 }
 
 /**
@@ -515,6 +515,30 @@ export async function openRepository(
   if (status === "unusable") return problem("repository_unusable");
   if (needs === "write" && repository.access !== "write") return problem("read_only");
   return repository;
+}
+
+/**
+ * GitHub answers 404 both for a file that is missing and for a repository the
+ * person can no longer open. Asks which it is. Returns null when the repository
+ * is still there and only the file is missing.
+ */
+export async function problemWithRepository(context: RepositoryContext): Promise<Response | null> {
+  const { github, repository, session } = context;
+  const found = await github.get<GitHubRepo>(repositoryPath(repository));
+  if (found.ok) {
+    // The default branch was renamed or changed. Refresh looks it up again and
+    // checks the new branch's rules.
+    return found.value.default_branch === repository.defaultBranch
+      ? null
+      : problem("repository_not_checked");
+  }
+  if (found.reason !== "gone") return apiProblemResponse(found.reason, context);
+  const list = await session.repositoryList();
+  if (list) {
+    list.repositories = list.repositories.filter((r) => key(r) !== key(repository));
+    await session.saveRepositoryList(list, list.version);
+  }
+  return problem("repository_not_found");
 }
 
 export const repositoryRoutes: Route[] = [

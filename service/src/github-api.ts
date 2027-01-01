@@ -17,6 +17,7 @@ export const REQUEST_BUDGET = 40;
 /**
  * `signed_out`: GitHub no longer accepts the token.
  * `gone`: 404. The repository does not exist, or this person can no longer open it.
+ * `conflict`: 409. For a list of files, the repository is empty.
  * `plan_required`: 403 because the feature needs a paid GitHub plan, for example
  *   rulesets on a private repository of a free account.
  * `forbidden`: any other 403. Says nothing about whether the repository exists.
@@ -27,6 +28,7 @@ export const REQUEST_BUDGET = 40;
 export type ApiProblem =
   | "signed_out"
   | "gone"
+  | "conflict"
   | "plan_required"
   | "forbidden"
   | "rate_limited"
@@ -34,9 +36,13 @@ export type ApiProblem =
   | "unavailable";
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; reason: ApiProblem };
 
-export function apiHeaders(accessToken: string): HeadersInit {
+const JSON_FORMAT = "application/vnd.github+json";
+/** A file exactly as it is stored. The default format has no content for files over 1 MB. */
+const RAW_FORMAT = "application/vnd.github.raw+json";
+
+export function apiHeaders(accessToken: string, format = JSON_FORMAT): Record<string, string> {
   return {
-    Accept: "application/vnd.github+json",
+    Accept: format,
     Authorization: `Bearer ${accessToken}`,
     "User-Agent": "wordwell",
     "X-GitHub-Api-Version": "2026-03-10",
@@ -61,6 +67,7 @@ async function problemFor(response: Response): Promise<ApiProblem> {
   if (response.status === 401) return "signed_out";
   if (response.status === 429) return "rate_limited";
   if (response.status === 404) return "gone";
+  if (response.status === 409) return "conflict";
   if (response.status !== 403) return "unavailable";
   if (outOfRequests(response)) return "rate_limited";
   // A secondary rate limit can come without either header.
@@ -86,6 +93,24 @@ export class GitHubApi {
   /** `path` starts with a slash and is built from values GitHub gave us. */
   get<T>(path: string): Promise<ApiResult<T>> {
     return this.call<T>(path, { method: "GET" });
+  }
+
+  /**
+   * A file's content, as a stream that is passed on without being read here. The
+   * time limit covers GitHub's answer starting, not a slow phone receiving it.
+   */
+  async raw(path: string): Promise<ApiResult<ReadableStream | null>> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const result = await this.send(path, {
+      headers: apiHeaders(this.accessToken, RAW_FORMAT),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!result.ok) return result;
+    // For a folder, GitHub ignores the raw format and answers with a list.
+    const isFile = result.value.headers.get("Content-Type")?.startsWith("application/vnd.github.raw");
+    return isFile ? { ok: true, value: result.value.body } : { ok: false, reason: "gone" };
   }
 
   /** GitHub's GraphQL API. Errors in the answer count as no usable answer. */
@@ -114,15 +139,26 @@ export class GitHubApi {
   }
 
   private async call<T>(path: string, init: RequestInit): Promise<ApiResult<T>> {
+    const result = await this.send(path, {
+      ...init,
+      headers: apiHeaders(this.accessToken),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!result.ok) return result;
+    try {
+      return { ok: true, value: (await result.value.json()) as T };
+    } catch {
+      log("github_unreachable", { status: result.value.status });
+      return { ok: false, reason: "unavailable" };
+    }
+  }
+
+  private async send(path: string, init: RequestInit): Promise<ApiResult<Response>> {
     if (this.left <= 0) return { ok: false, reason: "over_budget" };
     this.left--;
     let response: Response;
     try {
-      response = await fetch(API + path, {
-        ...init,
-        headers: apiHeaders(this.accessToken),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      response = await fetch(API + path, init);
     } catch {
       log("github_unreachable");
       return { ok: false, reason: "unavailable" };
@@ -130,16 +166,14 @@ export class GitHubApi {
     this.lastOutOfRequests = outOfRequests(response);
     if (!response.ok) {
       const reason = await problemFor(response);
-      log(reason === "rate_limited" ? "github_rate_limited" : "github_unreachable", {
-        status: response.status,
-      });
+      // Something missing or empty is an ordinary answer, not trouble with GitHub.
+      if (reason !== "gone" && reason !== "conflict") {
+        log(reason === "rate_limited" ? "github_rate_limited" : "github_unreachable", {
+          status: response.status,
+        });
+      }
       return { ok: false, reason };
     }
-    try {
-      return { ok: true, value: (await response.json()) as T };
-    } catch {
-      log("github_unreachable", { status: response.status });
-      return { ok: false, reason: "unavailable" };
-    }
+    return { ok: true, value: response };
   }
 }

@@ -13,7 +13,7 @@
   // are kept (service/src/log.ts).
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "assets": {
-    "directory": "./web",
+    "directory": "./web/dist",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/auth/*"]
   },

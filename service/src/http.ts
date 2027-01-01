@@ -1,4 +1,5 @@
 /** Response and cookie helpers shared by every route. */
+import type { ProblemAnswer, ProblemCode } from "../../shared/api";
 import { SESSION_LIFETIME_MS } from "./session";
 import { ATTEMPT_LIFETIME_MS } from "./sign-in-attempt";
 
@@ -34,7 +35,7 @@ export function readCookie(request: Request, name: CookieName): string | null {
   return null;
 }
 
-const PROBLEMS = {
+const PROBLEMS: Record<ProblemCode, readonly [status: number, message: string]> = {
   not_found: [404, "That page or action does not exist."],
   request_blocked: [403, "This request was blocked. Reload the page and try again."],
   signed_out: [401, "You are signed out. Sign in to continue."],
@@ -56,13 +57,17 @@ const PROBLEMS = {
     422,
     "You can open more repositories than Wordwell can list at once. Remove the Wordwell GitHub App from repositories you no longer use, then try again.",
   ],
+  document_not_found: [
+    404,
+    "This document is no longer here. It may have been moved, renamed or deleted.",
+  ],
+  path_not_allowed: [400, "Wordwell cannot open this file. It opens markdown documents only."],
   unexpected: [500, "Something went wrong on our side. Try again in a minute."],
-} as const;
-export type Problem = keyof typeof PROBLEMS;
+};
 
-export function problem(code: Problem): Response {
+export function problem(code: ProblemCode): Response {
   const [status, message] = PROBLEMS[code];
-  return Response.json({ error: code, message }, { status });
+  return Response.json({ error: code, message } satisfies ProblemAnswer, { status });
 }
 
 export function redirect(location: string): Response {

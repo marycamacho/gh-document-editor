@@ -4,11 +4,12 @@
  * session check. A route cannot opt out of them by accident. A route that needs
  * no sign-in has to say so.
  */
+import type { Access } from "../../shared/api";
 import { sha256 } from "./crypto";
 import { GitHubApi } from "./github-api";
 import type { Person } from "./github-auth";
 import { clearCookie, problem, readCookie, SESSION_COOKIE, setCookie } from "./http";
-import { type Access, type Repository, openRepository } from "./repositories";
+import { type Repository, openRepository } from "./repositories";
 import { log } from "./log";
 
 export interface PublicContext {
