@@ -175,6 +175,14 @@
     timer ??= setTimeout(keepCopy, KEEP_EVERY_MS);
   }
 
+  /**
+   * Does not read `changed` or `publishing`: while a component is removed, Svelte
+   * gives the value that state had before its latest change.
+   */
+  function endNoticeIfUnchanged() {
+    if (!running && !startUnpublished && editor.text === start.text) notice.leftUnchanged();
+  }
+
   /** When the page may be about to go away. */
   function keepNow() {
     if (timer) keepCopy();
@@ -336,6 +344,7 @@
       if (tried.includes(found)) {
         // This person's own, from a save whose answer was lost.
         continueFrom(found, content);
+        if (!changed) notice.end();
         return false;
       }
       newer = { version: found, content, change };
@@ -419,6 +428,8 @@
     problem = null;
     saved = false;
     continueFrom(into.version, into.content);
+    // Also a notice from before this editor opened: the changes it was for are gone.
+    if (!changed) notice.end();
     updated = `Your copy is up to date. ${changed ? what : "It is the same as the saved version."}`;
     void show("write");
   }
@@ -511,7 +522,7 @@
       left = true;
       unsubscribe();
       keepNow();
-      if (!changed && !publishing) notice.leftUnchanged();
+      endNoticeIfUnchanged();
       editor.destroy();
     };
   });
@@ -523,7 +534,7 @@
   onoffline={() => (online = false)}
   onpagehide={() => {
     keepNow();
-    if (!changed && !publishing) notice.leftUnchanged();
+    endNoticeIfUnchanged();
   }}
   onbeforeunload={(event) => {
     keepNow();

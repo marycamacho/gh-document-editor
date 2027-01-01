@@ -1129,6 +1129,48 @@ describe("who is editing", () => {
     await vi.waitFor(() => expect(api.stopEditing).toHaveBeenCalledWith(REPOSITORY, "a.md"));
   });
 
+  /** Opens text kept earlier, for which the person already has a notice. */
+  async function comeBack(text: string, more: Partial<Draft> = {}) {
+    vi.mocked(api.startEditing).mockResolvedValue({ others: [], alreadyEditing: true });
+    keep({ base: "a".repeat(40), text, ...more });
+    await open(A);
+    await tap("Continue editing");
+  }
+  const ends = (times: number) =>
+    vi.waitFor(() => expect(api.stopEditing).toHaveBeenCalledTimes(times));
+
+  it("ends when updating the copy leaves nothing to save, and starts again on typing", async () => {
+    await comeBack("Mine\n");
+    await tap("Update my copy");
+    await tap("Keep Ana's");
+    await shows("It is the same as the saved version.");
+    await ends(1);
+    expect(api.stopEditing).toHaveBeenCalledWith(REPOSITORY, "a.md");
+
+    const before = starts().length;
+    typeText("A second\n");
+    await vi.waitFor(() => expect(starts()).toHaveLength(before + 1));
+    // The new notice is this editor's own, so leaving without a change ends it.
+    typeText("A first\n");
+    await tap("Close");
+    await ends(2);
+  });
+
+  it("stays when updating the copy leaves changes to save", async () => {
+    await comeBack("Mine\n");
+    await tap("Update my copy");
+    await tap("Keep mine");
+    await shows("Your copy is up to date.");
+    expect(kept("a.md")?.text).toBe("Mine\n");
+    expect(api.stopEditing).not.toHaveBeenCalled();
+  });
+
+  it("ends when the person comes back to text that was already saved", async () => {
+    await comeBack("A first\n", { sent: [await version("A first\n")] });
+    await ends(1);
+    expect(kept("a.md")).toBeNull();
+  });
+
   it("starts again when the person types after a save", async () => {
     await open(A);
     await edit("a.md");

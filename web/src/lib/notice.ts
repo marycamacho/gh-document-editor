@@ -56,6 +56,7 @@ export class Notice {
 
   end(): void {
     this.toldAt = 0;
+    this.earlier = false;
     this.next(() => api.stopEditing(this.repository, this.path));
   }
 

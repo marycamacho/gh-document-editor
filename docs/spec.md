@@ -185,7 +185,7 @@ When a person taps Edit, other people who open the repository in Wordwell see "B
 
 When someone taps Edit on a document that another person is editing, the app says who and since when. They can go back or edit anyway. The second person's own notice starts when they choose to edit anyway. It is a warning and not a lock, because a person who forgets to finish would block everyone else.
 
-The notice goes away when the person publishes, discards, or leaves without changing anything. It also goes away after 7 days without typing. The person's text is not affected. If the person types again after saving, the notice comes back.
+The notice goes away when the person publishes, discards, or leaves without changing anything, and when updating their copy leaves nothing to save. It also goes away after 7 days without typing. The person's text is not affected. If the person types again after saving, the notice comes back.
 
 A person has one notice for each document, also when they edit it on two devices. They do not see their own. A new document has no notice until it is saved, because nobody else can see it.
 
