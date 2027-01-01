@@ -42,6 +42,7 @@ const PROBLEMS = {
   github_rate_limited: [429, "GitHub is asking us to slow down. Try again in a minute."],
   github_unavailable: [503, "GitHub is not responding. Try again in a minute."],
   repository_not_found: [404, "You no longer have access to this repository."],
+  repository_not_checked: [503, "This repository could not be checked. Tap Refresh to try again."],
   installation_not_found: [
     404,
     "Wordwell could not find the repositories you just added. Tap Refresh to see your list.",

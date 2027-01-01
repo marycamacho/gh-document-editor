@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { seal, unseal, type Sealed } from "./crypto";
 import { renewTokens, type Person, type Tokens } from "./github-auth";
-import type { Repository } from "./repositories";
+import type { RepositoryList } from "./repositories";
 import { log } from "./log";
 
 export const SESSION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
@@ -70,14 +70,23 @@ export class Session extends DurableObject<Env> {
   }
 
   /** The repository list kept with this session, or null if it has not been fetched yet. */
-  async repositories(): Promise<Repository[] | null> {
+  async repositoryList(): Promise<RepositoryList | null> {
     if (!(await this.load())) return null;
-    return (await this.ctx.storage.get<Repository[]>("repositories")) ?? null;
+    return (await this.ctx.storage.get<RepositoryList>("repositories")) ?? null;
   }
 
-  /** Does nothing once the session has ended, so a slow answer cannot leave data behind. */
-  async saveRepositories(repositories: Repository[]): Promise<void> {
-    if (await this.load()) await this.ctx.storage.put("repositories", repositories);
+  /**
+   * Saves `list`. With `replaces`, only if the stored list is still that
+   * version, so results from an older list never overwrite a newer one. Does
+   * nothing once the session has ended, so a slow answer cannot leave data behind.
+   */
+  async saveRepositoryList(list: RepositoryList, replaces: string | null): Promise<void> {
+    if (!(await this.load())) return;
+    if (replaces !== null) {
+      const stored = await this.ctx.storage.get<RepositoryList>("repositories");
+      if (stored?.version !== replaces) return;
+    }
+    await this.ctx.storage.put("repositories", list);
   }
 
   async end(): Promise<void> {

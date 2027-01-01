@@ -23,6 +23,7 @@ const SIGN_IN_PROBLEMS = {
 const NO_CONNECTION = "Cannot connect. Check your internet connection and try again.";
 const UNUSABLE =
   "This repository cannot be used with Wordwell because it has rules that prevent auto-publishing. Wordwell works with repositories that allow publishing directly, or through pull requests that need no approvals and no checks.";
+const NOT_ALL_CHECKED = "Some repositories could not be checked. Tap Refresh to try again.";
 const CHANGE = { method: "POST", headers: { "X-Wordwell": "1" } };
 
 /** Kept while the person signs in, if GitHub sent them back before that. */
@@ -75,25 +76,29 @@ function item(text, detail) {
 function showRepositories(list) {
   repositoryList.replaceChildren(
     ...list.map((repository) => {
+      if (repository.access === "write") return item(`${repository.owner}/${repository.name}`);
       const state = document.createElement("span");
       state.className = "repository-state";
-      state.textContent = repository.access === "write" ? "You can read and edit" : "You can read";
+      state.textContent = "Read-only";
       return item(`${repository.owner}/${repository.name}`, state);
     }),
   );
   noRepositories.hidden = list.length > 0;
 }
 
+/** Shows the list. Returns the problem's message if it could not be loaded, or null. */
 async function loadRepositories(first) {
   repositoriesStatus.textContent = "Loading your repositories…";
   refresh.disabled = true;
   try {
     const body = await untilChecked(first, () => ask("/api/repositories"));
-    repositoriesStatus.textContent = "";
+    repositoriesStatus.textContent = body.incomplete ? NOT_ALL_CHECKED : "";
     showRepositories(body.repositories);
+    return null;
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
     repositoriesStatus.textContent = error.message;
+    return error.message;
   } finally {
     refresh.disabled = false;
   }
@@ -111,21 +116,32 @@ function showUnusable({ owner, name, removeUrl }) {
   return item(`${owner}/${name}`, detail);
 }
 
-/** After GitHub sends the person back: what was added, and what cannot be used. */
+/**
+ * After GitHub sends the person back: what is new, and what cannot be used.
+ * Says nothing when nothing is new, for example after removing a repository.
+ */
 async function reportAdded(installationId) {
   added.hidden = false;
   addedStatus.textContent = "Checking the repositories you added…";
+  const refreshProblem = await loadRepositories(() => ask("/api/repositories/refresh", CHANGE));
+  if (refreshProblem) {
+    addedStatus.textContent = refreshProblem;
+    return;
+  }
   try {
-    await loadRepositories(() => ask("/api/repositories/refresh", CHANGE));
     const path = `/api/repositories/added?installation_id=${encodeURIComponent(installationId)}`;
     const body = await untilChecked(
       () => ask(path),
       () => ask(path),
     );
-    addedStatus.textContent = body.added.length
-      ? `Added: ${body.added.map((r) => `${r.owner}/${r.name}`).join(", ")}.`
-      : "";
+    const names = body.added.map((r) => `${r.owner}/${r.name}`).join(", ");
+    // Without an earlier list, the service cannot tell which are new.
+    const label = body.known ? "Added" : "Available in Wordwell";
+    addedStatus.textContent = [names && `${label}: ${names}.`, body.incomplete && NOT_ALL_CHECKED]
+      .filter(Boolean)
+      .join(" ");
     addedList.replaceChildren(...body.unusable.map(showUnusable));
+    added.hidden = !addedStatus.textContent && body.unusable.length === 0;
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
     addedStatus.textContent = error.message;

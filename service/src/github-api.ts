@@ -16,12 +16,22 @@ export const REQUEST_BUDGET = 40;
 
 /**
  * `signed_out`: GitHub no longer accepts the token.
- * `gone`: the repository does not exist, or this person can no longer open it.
+ * `gone`: 404. The repository does not exist, or this person can no longer open it.
+ * `plan_required`: 403 because the feature needs a paid GitHub plan, for example
+ *   rulesets on a private repository of a free account.
+ * `forbidden`: any other 403. Says nothing about whether the repository exists.
  * `rate_limited`: GitHub asked us to slow down.
  * `over_budget`: answering would take more requests than one request allows.
  * `unavailable`: no usable answer. The same request may work later.
  */
-export type ApiProblem = "signed_out" | "gone" | "rate_limited" | "over_budget" | "unavailable";
+export type ApiProblem =
+  | "signed_out"
+  | "gone"
+  | "plan_required"
+  | "forbidden"
+  | "rate_limited"
+  | "over_budget"
+  | "unavailable";
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; reason: ApiProblem };
 
 export function apiHeaders(accessToken: string): HeadersInit {
@@ -33,24 +43,38 @@ export function apiHeaders(accessToken: string): HeadersInit {
   };
 }
 
-function isRateLimited(response: Response): boolean {
-  if (response.status === 429) return true;
-  return (
-    response.status === 403 &&
-    (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"))
-  );
+/** GitHub's message in an error answer, or "" if there is none. */
+async function errorMessage(response: Response): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    const message = (body as { message?: unknown } | null)?.message;
+    return typeof message === "string" ? message : "";
+  } catch {
+    return "";
+  }
 }
 
-function problemFor(response: Response): ApiProblem {
+const outOfRequests = (response: Response) =>
+  response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after");
+
+async function problemFor(response: Response): Promise<ApiProblem> {
   if (response.status === 401) return "signed_out";
-  if (isRateLimited(response)) return "rate_limited";
-  if (response.status === 403 || response.status === 404) return "gone";
-  return "unavailable";
+  if (response.status === 429) return "rate_limited";
+  if (response.status === 404) return "gone";
+  if (response.status !== 403) return "unavailable";
+  if (outOfRequests(response)) return "rate_limited";
+  // A secondary rate limit can come without either header.
+  const message = await errorMessage(response);
+  if (/rate limit/i.test(message)) return "rate_limited";
+  if (/upgrade to github pro|make this repository public/i.test(message)) return "plan_required";
+  return "forbidden";
 }
 
 /** One instance for each request to the service, so the budget covers all its calls. */
 export class GitHubApi {
   private left = REQUEST_BUDGET;
+  /** Whether GitHub's last answer said no requests are left. */
+  private lastOutOfRequests = false;
 
   constructor(private readonly accessToken: string) {}
 
@@ -72,6 +96,15 @@ export class GitHubApi {
     });
     if (!result.ok) return result;
     const { data, errors } = result.value;
+    // GitHub's GraphQL API reports its rate limit with status 200, an error, and
+    // no requests left. An answer with data and no error is still good.
+    if (
+      errors?.length &&
+      (this.lastOutOfRequests || errors.some((e) => e.type === "RATE_LIMITED"))
+    ) {
+      log("github_rate_limited");
+      return { ok: false, reason: "rate_limited" };
+    }
     if (errors?.some((e) => e.type === "NOT_FOUND")) return { ok: false, reason: "gone" };
     if (errors?.length || data === undefined) {
       log("github_unreachable", { code: errors?.[0]?.type });
@@ -94,8 +127,9 @@ export class GitHubApi {
       log("github_unreachable");
       return { ok: false, reason: "unavailable" };
     }
+    this.lastOutOfRequests = outOfRequests(response);
     if (!response.ok) {
-      const reason = problemFor(response);
+      const reason = await problemFor(response);
       log(reason === "rate_limited" ? "github_rate_limited" : "github_unreachable", {
         status: response.status,
       });

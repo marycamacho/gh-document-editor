@@ -16,6 +16,10 @@ interface Repo {
   protection?: Partial<typeof NO_PROTECTION> | null;
   /** What GitHub answers for the rules check instead of the rules. */
   rulesAnswer?: Answer;
+  /** What GitHub answers for the older protection instead. */
+  protectionAnswer?: Answer;
+  /** Runs while GitHub is "answering" the rules check. */
+  whileCheckingRules?: () => Promise<void>;
 }
 
 interface RulesetRule {
@@ -54,8 +58,14 @@ const BEN = "ghu_access_2";
  * the installations and repositories they can open, as GitHub does.
  */
 class FakeGitHub {
-  installations: { id: number; account: string; type: "User" | "Organization"; repos: Repo[] }[] =
-    [];
+  installations: {
+    id: number;
+    account: string;
+    type: "User" | "Organization";
+    repos: Repo[];
+    /** What GitHub answers for this installation's repositories instead. */
+    reposAnswer?: Answer;
+  }[] = [];
   /** Replaces every answer, for example to simulate GitHub refusing the token. */
   override: Answer | null = null;
 
@@ -94,9 +104,9 @@ class FakeGitHub {
     }
     const installation = /^\/user\/installations\/(\d+)\/repositories$/.exec(url.pathname);
     if (installation) {
-      const repos = visible(
-        this.installations.find((i) => i.id === Number(installation[1]))!.repos,
-      );
+      const found = this.installations.find((i) => i.id === Number(installation[1]))!;
+      if (found.reposAnswer) return found.reposAnswer;
+      const repos = visible(found.repos);
       return {
         json: {
           total_count: repos.length,
@@ -114,6 +124,7 @@ class FakeGitHub {
     if (rules) {
       const repo = this.find(token, rules[1]!, rules[2]!);
       if (!repo) return { json: { message: "Not Found" }, status: 404 };
+      await repo.whileCheckingRules?.();
       if (repo.rulesAnswer) return repo.rulesAnswer;
       return {
         json: slice(repo.rulesets ?? []).map((rule) => ({
@@ -127,6 +138,7 @@ class FakeGitHub {
       expect(variables.ref).toBe("refs/heads/main");
       const repo = this.find(token, variables.owner!, variables.name!);
       if (!repo) return { json: { data: { repository: null }, errors: [{ type: "NOT_FOUND" }] } };
+      if (repo.protectionAnswer) return repo.protectionAnswer;
       const rule = repo.protection ? { ...NO_PROTECTION, ...repo.protection } : null;
       if (rule && !repo.push[token]) rule.viewerCanPush = false;
       return { json: { data: { repository: { ref: { refUpdateRule: rule } } } } };
@@ -209,6 +221,7 @@ describe("the repository list", () => {
         { owner: "team", name: "old", access: "read" },
       ],
       checking: false,
+      incomplete: false,
     });
   });
 
@@ -227,6 +240,7 @@ describe("the repository list", () => {
     expect(await refreshed.json()).toEqual({
       repositories: [{ owner: "team", name: "added", access: "write" }],
       checking: false,
+      incomplete: false,
     });
     expect(await names(browser)).toEqual(["added"]);
   });
@@ -341,7 +355,6 @@ describe("the rules check", () => {
       "requires a passing check (older protection)",
       { protection: { requiredStatusCheckContexts: ["ci"] } },
     ],
-    ["limits who can publish (older protection)", { protection: { viewerCanPush: false } }],
   ])("keeps a repository that %s out of the list, and refuses it", async (_, extra) => {
     const { listed, opened } = await listAndOpen(repo("handbook", extra));
     expect(listed).toEqual([]);
@@ -396,39 +409,234 @@ describe("how a repository publishes", () => {
       installationUrl: "https://github.com/settings/installations/1",
     });
   };
+  const direct = { publishing: "direct", readOnly: false };
+  const viaPullRequest = { publishing: "pull-request", readOnly: false };
 
   it.each([
     [
       "directly when nothing requires a pull request",
       repo("a", { rulesets: ["deletion"] }),
-      "direct",
+      direct,
     ],
     [
       "through a pull request when a ruleset requires one",
       repo("b", { rulesets: [pr(0)] }),
-      "pull-request",
+      viaPullRequest,
     ],
     [
       "through a pull request when older protection requires one",
       repo("c", { protection: { requiredApprovingReviewCount: 0 } }),
-      "pull-request",
+      viaPullRequest,
     ],
     ["not at all when approvals are required", repo("d", { rulesets: [pr(2)] }), null],
   ])("is %s", async (_, repository, expected) => {
     expect(await check(repository)).toEqual({ ok: true, value: expected });
   });
+
+  it.each([
+    [
+      "no team approvals",
+      pr(0, { required_reviewers: [{ minimum_approvals: 0, file_patterns: ["*"] }] }),
+    ],
+    ["an empty list of required reviewers", pr(0, { required_reviewers: [] })],
+    [
+      "settings that never wait for anyone",
+      pr(0, {
+        allowed_merge_methods: ["merge", "squash"],
+        dismiss_stale_reviews_on_push: true,
+        dismissal_restriction: { users: [] },
+        require_extra_approval_for_unattributed_changes: true,
+      }),
+    ],
+  ])("accepts a pull request rule with %s", async (_, rule) => {
+    expect(await check(repo("e", { rulesets: [rule] }))).toEqual({
+      ok: true,
+      value: viaPullRequest,
+    });
+  });
+
+  it.each([
+    [
+      "an approval from a team",
+      pr(0, { required_reviewers: [{ minimum_approvals: 1, file_patterns: ["*"] }] }),
+    ],
+    ["a setting Wordwell does not know", pr(0, { a_setting_added_later: true })],
+    ["the last push approved by someone else", pr(0, { require_last_push_approval: true })],
+  ])("refuses a pull request rule that requires %s", async (_, rule) => {
+    expect(await check(repo("f", { rulesets: [rule] }))).toEqual({ ok: true, value: null });
+  });
 });
 
-describe("adding repositories", () => {
-  const added = (browser: Browser, installation: number | string) =>
-    browser.request(`/api/repositories/added?installation_id=${installation}`);
+describe("a private repository on a free GitHub plan", () => {
+  const needsPlan: Answer = {
+    json: {
+      message: "Upgrade to GitHub Pro or make this repository public to enable this feature.",
+    },
+    status: 403,
+  };
 
+  it("has no rulesets, so it can be used and is reported as added", async () => {
+    const browser = await signedIn();
+    await list(browser);
+    const id = github.install(repo("private-notes", { rulesAnswer: needsPlan }));
+    await browser.post("/api/repositories/refresh");
+    const body = await (await added(browser, id)).json();
+    expect(body).toMatchObject({
+      added: [{ owner: "team", name: "private-notes", access: "write" }],
+      unusable: [],
+    });
+    expect(await names(browser)).toEqual(["private-notes"]);
+  });
+
+  it("stays unusable when its older protection requires approvals", async () => {
+    github.install(
+      repo("private-notes", {
+        rulesAnswer: needsPlan,
+        protection: { requiredApprovingReviewCount: 1 },
+      }),
+    );
+    expect(await names(await signedIn())).toEqual([]);
+  });
+
+  it("is not dropped when GitHub refuses the rules check for another reason", async () => {
+    github.install(
+      repo("handbook", {
+        rulesAnswer: { json: { message: "Resource not accessible by integration" }, status: 403 },
+      }),
+    );
+    const browser = await signedIn();
+    const response = await browser.request("/api/repositories");
+    expect(await response.json()).toEqual({ repositories: [], checking: false, incomplete: true });
+    delete github.installations[0]!.repos[0]!.rulesAnswer;
+    expect((await open(browser, "team/handbook")).status).toBe(200);
+    expect(await names(browser)).toEqual(["handbook"]);
+  });
+});
+
+describe("when one repository or installation fails", () => {
+  const broken: Answer = { json: {}, status: 502 };
+
+  it("lists the rest and says some could not be checked", async () => {
+    github.install(repo("handbook"), repo("broken", { rulesAnswer: broken }));
+    const response = await (await signedIn()).request("/api/repositories");
+    expect(await response.json()).toEqual({
+      repositories: [{ owner: "team", name: "handbook", access: "write" }],
+      checking: false,
+      incomplete: true,
+    });
+  });
+
+  it("lists the other installations' repositories when GitHub refuses one installation", async () => {
+    github.install(repo("handbook"));
+    github.install(repo("suspended"));
+    github.installations[1]!.reposAnswer = { json: { message: "Forbidden" }, status: 403 };
+    const response = await (await signedIn()).request("/api/repositories");
+    expect(await response.json()).toEqual({
+      repositories: [{ owner: "team", name: "handbook", access: "write" }],
+      checking: false,
+      incomplete: true,
+    });
+  });
+
+  it("does not open a repository whose check failed", async () => {
+    github.install(repo("broken", { rulesAnswer: broken }));
+    const response = await open(await signedIn(), "team/broken");
+    expect(response.status).toBe(503);
+    expect(await message(response)).toBe(
+      "This repository could not be checked. Tap Refresh to try again.",
+    );
+  });
+
+  it("stops asking when more fail than one request can check", async () => {
+    github.install(
+      ...Array.from({ length: 60 }, (_, i) => repo(`broken-${i}`, { rulesAnswer: broken })),
+    );
+    github.install(repo("handbook"));
+    const browser = await signedIn();
+    let body = { checking: true, incomplete: false, repositories: [] as { name: string }[] };
+    let requests = 0;
+    while (body.checking && requests < 10) {
+      body = await (await browser.request("/api/repositories")).json();
+      requests++;
+    }
+    expect(body).toEqual({
+      repositories: [{ owner: "team", name: "handbook", access: "write" }],
+      checking: false,
+      incomplete: true,
+    });
+    expect(requests).toBeLessThan(5);
+    expect(calls.filter((c) => c.startsWith("/repos/team/broken-0/"))).toHaveLength(1);
+  });
+
+  it("says GitHub is asking us to slow down when it does so without the usual signs", async () => {
+    github.install(
+      repo("handbook", {
+        rulesAnswer: {
+          json: { message: "You have exceeded a secondary rate limit." },
+          status: 403,
+        },
+      }),
+    );
+    const response = await (await signedIn()).request("/api/repositories");
+    expect(response.status).toBe(429);
+  });
+
+  it("says GitHub is asking us to slow down when its GraphQL API runs out", async () => {
+    github.install(
+      repo("handbook", {
+        protectionAnswer: {
+          json: { errors: [{ type: "RATE_LIMITED", message: "API rate limit exceeded" }] },
+          headers: { "x-ratelimit-remaining": "0" },
+        },
+      }),
+    );
+    const response = await (await signedIn()).request("/api/repositories");
+    expect(response.status).toBe(429);
+    expect(await message(response)).toBe(
+      "GitHub is asking us to slow down. Try again in a minute.",
+    );
+  });
+
+  it("uses a GraphQL answer that arrives with no requests left", async () => {
+    github.install(
+      repo("handbook", {
+        protectionAnswer: {
+          json: { data: { repository: { ref: { refUpdateRule: null } } } },
+          headers: { "x-ratelimit-remaining": "0" },
+        },
+      }),
+    );
+    expect(await names(await signedIn())).toEqual(["handbook"]);
+  });
+});
+
+const added = (browser: Browser, installation: number | string) =>
+  browser.request(`/api/repositories/added?installation_id=${installation}`);
+
+/** Asks about the added repositories until every rules check is done, as the web app does. */
+async function fullyAdded(browser: Browser, installation: number) {
+  for (let i = 0; i < 20; i++) {
+    const body = await (
+      await added(browser, installation)
+    ).json<{
+      checking: boolean;
+      known: boolean;
+      added: { name: string }[];
+      unusable: { name: string }[];
+    }>();
+    if (!body.checking) return body;
+  }
+  throw new Error("Adding never finished checking");
+}
+
+describe("adding repositories", () => {
   it("reports what was added, and each repository that cannot be used with a link to remove it", async () => {
     const browser = await signedIn();
+    await list(browser);
     const id = github.install(repo("handbook"), repo("reviewed", { rulesets: [pr(1)] }));
     await browser.post("/api/repositories/refresh");
-    const response = await added(browser, id);
-    expect(await response.json()).toEqual({
+    expect(await (await added(browser, id)).json()).toEqual({
+      known: true,
       added: [{ owner: "team", name: "handbook", access: "write" }],
       unusable: [
         {
@@ -438,8 +646,54 @@ describe("adding repositories", () => {
         },
       ],
       checking: false,
+      incomplete: false,
     });
     expect(await names(browser)).toEqual(["handbook"]);
+  });
+
+  it("reports only the new repository when one is added to an existing installation", async () => {
+    const id = github.install(repo("handbook"));
+    const browser = await signedIn();
+    await list(browser);
+    github.installations[0]!.repos.push(repo("notes"));
+    await browser.post("/api/repositories/refresh");
+    expect(await fullyAdded(browser, id)).toMatchObject({
+      known: true,
+      added: [{ name: "notes" }],
+      unusable: [],
+    });
+  });
+
+  it("reports nothing as added when the person comes back after removing a repository", async () => {
+    const id = github.install(repo("handbook"), repo("notes"));
+    const browser = await signedIn();
+    await list(browser);
+    github.installations[0]!.repos.pop();
+    await browser.post("/api/repositories/refresh");
+    expect(await fullyAdded(browser, id)).toMatchObject({ known: true, added: [], unusable: [] });
+  });
+
+  it("still knows what is new while checks continue over several requests", async () => {
+    const id = github.install(repo("handbook"));
+    const browser = await signedIn();
+    await list(browser);
+    github.installations[0]!.repos.push(...Array.from({ length: 30 }, (_, i) => repo(`doc-${i}`)));
+    const first = await browser.post("/api/repositories/refresh");
+    expect(await first.json()).toMatchObject({ checking: true });
+    const body = await fullyAdded(browser, id);
+    expect(body.added).toHaveLength(30);
+    expect(body.added.map((r) => r.name)).not.toContain("handbook");
+  });
+
+  it("reports everything as available when there was no earlier list", async () => {
+    // The person signed in after coming back from GitHub.
+    const id = github.install(repo("handbook"), repo("notes"));
+    const browser = await signedIn();
+    await browser.post("/api/repositories/refresh");
+    expect(await fullyAdded(browser, id)).toMatchObject({
+      known: false,
+      added: [{ name: "handbook" }, { name: "notes" }],
+    });
   });
 
   it("links to the organization's settings for an organization's repository", async () => {
@@ -469,16 +723,29 @@ describe("adding repositories", () => {
       );
     }
   });
+});
 
-  it("keeps checking over several requests when many repositories were added", async () => {
+describe("a list replaced while a slower request is still working", () => {
+  it("is not overwritten by the slower request", async () => {
+    github.install(...Array.from({ length: 30 }, (_, i) => repo(`doc-${i}`)));
     const browser = await signedIn();
-    const id = github.install(...Array.from({ length: 30 }, (_, i) => repo(`doc-${i}`)));
-    const first = await browser.post("/api/repositories/refresh");
+    const first = await browser.request("/api/repositories");
     expect(await first.json()).toMatchObject({ checking: true });
-    let body = { checking: true, added: [] as unknown[] };
-    for (let i = 0; i < 10 && body.checking; i++) body = await (await added(browser, id)).json();
-    expect(body.checking).toBe(false);
-    expect(body.added).toHaveLength(30);
+
+    // While the next request is still checking rules, another tab refreshes
+    // and gets a newer list, with a repository that was just added.
+    const other = new Browser(newVisitor());
+    other.cookies.set(SESSION_COOKIE, browser.cookies.get(SESSION_COOKIE)!);
+    const slow = github.installations[0]!.repos.at(-1)!;
+    slow.whileCheckingRules = async () => {
+      slow.whileCheckingRules = undefined;
+      github.installations[0]!.repos.push(repo("zz-added"));
+      await other.post("/api/repositories/refresh");
+    };
+    await browser.request("/api/repositories");
+
+    const after = await fullList(browser);
+    expect(after.map((r) => r.name)).toContain("zz-added");
   });
 });
 
@@ -515,7 +782,8 @@ describe("the shared repository check", () => {
     expect(await list(browser)).toEqual([]);
   });
 
-  it("refuses a change from a person with read access", async () => {
+  /** A browser that sends requests to a route of the test's own, signed in as Ana. */
+  async function withChangeRoute() {
     const routes: Route[] = [
       {
         method: "POST",
@@ -525,20 +793,32 @@ describe("the shared repository check", () => {
         handle: () => new Response("changed"),
       },
     ];
-    github.install(repo("handbook"), repo("notes", { push: { [ANA]: false } }));
     const browser = new Browser(newVisitor(), (request, env) =>
       handleRequest(routes, request, env),
     );
-    // Share the session cookie of a real sign-in with the test browser.
     const real = await signedIn();
     browser.cookies.set(SESSION_COOKIE, real.cookies.get(SESSION_COOKIE)!);
+    return { browser, real };
+  }
 
+  it("refuses a change from a person with read access", async () => {
+    github.install(repo("handbook"), repo("notes", { push: { [ANA]: false } }));
+    const { browser } = await withChangeRoute();
     expect(await (await browser.post("/test/change?repository=team/handbook")).text()).toBe(
       "changed",
     );
     const refused = await browser.post("/test/change?repository=team/notes");
     expect(refused.status).toBe(403);
     expect(await message(refused)).toBe("You can read this repository, but you cannot change it.");
+  });
+
+  it("gives read access to someone who can write but whose branch protection stops them publishing", async () => {
+    github.install(repo("handbook", { protection: { viewerCanPush: false } }));
+    const { browser, real } = await withChangeRoute();
+    expect(await list(real)).toEqual([{ owner: "team", name: "handbook", access: "read" }]);
+    expect((await open(real, "team/handbook")).status).toBe(200);
+    const refused = await browser.post("/test/change?repository=team/handbook");
+    expect(refused.status).toBe(403);
   });
 });
 
@@ -570,12 +850,13 @@ describe("when GitHub has trouble", () => {
     );
   });
 
-  it("says GitHub is not responding when a rules check fails, and tries again next time", async () => {
+  it("tries a failed rules check again on Refresh", async () => {
     github.install(repo("handbook", { rulesAnswer: { json: {}, status: 502 } }));
     const browser = await signedIn();
-    expect((await browser.request("/api/repositories")).status).toBe(503);
-    expect((await open(browser, "team/handbook")).status).toBe(503);
+    expect(await names(browser)).toEqual([]);
     delete github.installations[0]!.repos[0]!.rulesAnswer;
+    expect(await names(browser)).toEqual([]);
+    await browser.post("/api/repositories/refresh");
     expect(await names(browser)).toEqual(["handbook"]);
   });
 

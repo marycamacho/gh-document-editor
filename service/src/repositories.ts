@@ -1,6 +1,7 @@
 /**
- * The repository list, the rules check, and the shared check that a repository is in
- * the person's list (spec sections 3.1 to 3.3 and 5.4).
+ * The repository list, adding a repository, the rules check, and the shared
+ * check that a repository is in the person's list (spec sections 3.1 to 3.3
+ * and 5.4).
  */
 import type { ApiProblem, ApiResult, GitHubApi } from "./github-api";
 import { clearCookie, problem, SESSION_COOKIE } from "./http";
@@ -8,8 +9,12 @@ import { log } from "./log";
 import type { Route, SignedInContext } from "./router";
 
 export type Access = "read" | "write";
-/** `unchecked` until the rules check has run for this repository in this session. */
-export type RepositoryStatus = "unchecked" | "usable" | "unusable";
+/**
+ * `unchecked` until the rules check has run for this repository.
+ * `failed` when GitHub gave no usable answer for it. It is not listed or opened,
+ * and it is tried again on Refresh or when someone opens it.
+ */
+export type RepositoryStatus = "unchecked" | "usable" | "unusable" | "failed";
 /** How a publish reaches the default branch (spec section 3.3). */
 export type Publishing = "direct" | "pull-request";
 
@@ -23,8 +28,22 @@ export interface Repository {
   publishing?: Publishing;
   /** The GitHub App installation that gives Wordwell access to it. */
   installationId: number;
-  /** Where its owner can remove Wordwell from it on GitHub. */
+  /** Where its owner or an admin can remove Wordwell from it on GitHub. */
   installationUrl: string;
+}
+
+/** The list kept with a session. */
+export interface RepositoryList {
+  /** New for each fetch from GitHub, so results from an older list are never saved over it. */
+  version: string;
+  repositories: Repository[];
+  /** Some installations could not be read, so some repositories may be missing. */
+  incomplete: boolean;
+  /**
+   * The repositories in the list this one replaced, or null if there was none.
+   * Tells what is new after someone adds repositories on GitHub.
+   */
+  before: string[] | null;
 }
 
 /**
@@ -38,6 +57,7 @@ export interface RepositoryView {
 }
 
 const view = ({ owner, name, access }: Repository): RepositoryView => ({ owner, name, access });
+const key = (r: { owner: string; name: string }) => `${r.owner}/${r.name}`.toLowerCase();
 
 const PAGE_SIZE = 100;
 
@@ -78,8 +98,18 @@ function installationUrl({ id, account, target_type }: GitHubInstallation): stri
     : `https://github.com/settings/installations/${id}`;
 }
 
-/** The repositories that have the GitHub App installed and that this person can open. */
-export async function fetchRepositories(github: GitHubApi): Promise<ApiResult<Repository[]>> {
+/** Problems that stop the whole request. Anything else affects one item only. */
+const stopsRequest = (reason: ApiProblem) =>
+  reason === "signed_out" || reason === "rate_limited" || reason === "over_budget";
+
+/**
+ * The repositories that have the GitHub App installed and that this person can
+ * open. An installation GitHub will not list is left out, and the list is
+ * marked incomplete, so one broken installation does not hide the rest.
+ */
+export async function fetchRepositories(
+  github: GitHubApi,
+): Promise<ApiResult<{ repositories: Repository[]; incomplete: boolean }>> {
   const installations = await allPages(
     github,
     "/user/installations",
@@ -97,8 +127,13 @@ export async function fetchRepositories(github: GitHubApi): Promise<ApiResult<Re
     ),
   );
   const repositories: Repository[] = [];
+  let incomplete = false;
   for (const [i, result] of perInstallation.entries()) {
-    if (!result.ok) return result;
+    if (!result.ok) {
+      if (stopsRequest(result.reason)) return result;
+      incomplete = true;
+      continue;
+    }
     const installation = installations.value[i]!;
     for (const repo of result.value) {
       repositories.push({
@@ -113,9 +148,8 @@ export async function fetchRepositories(github: GitHubApi): Promise<ApiResult<Re
       });
     }
   }
-  const key = (r: Repository) => `${r.owner}/${r.name}`;
-  repositories.sort((a, b) => key(a).localeCompare(key(b), "en", { sensitivity: "base" }));
-  return { ok: true, value: repositories };
+  repositories.sort((a, b) => key(a).localeCompare(key(b), "en"));
+  return { ok: true, value: { repositories, incomplete } };
 }
 
 /**
@@ -127,6 +161,15 @@ const HARMLESS_RULES = new Set([
   "deletion",
   "non_fast_forward",
   "required_linear_history",
+]);
+
+/** Settings of a `pull_request` rule that never make Wordwell wait for anyone. */
+const HARMLESS_PULL_REQUEST_SETTINGS = new Set([
+  "allowed_merge_methods",
+  "dismiss_stale_reviews_on_push",
+  "dismissal_restriction",
+  // Applies only when approvals are required, which is refused anyway.
+  "require_extra_approval_for_unattributed_changes",
 ]);
 
 /** Older branch protection. Rulesets are checked separately. */
@@ -156,26 +199,43 @@ interface RefUpdateRule {
 
 interface RulesetRule {
   type: string;
-  parameters?: {
-    required_approving_review_count?: number;
-    require_code_owner_review?: boolean;
-    required_review_thread_resolution?: boolean;
-    require_last_push_approval?: boolean;
-  };
+  parameters?: Record<string, unknown>;
 }
 
-/** A pull request Wordwell can open and merge at once: no approvals, nothing to wait for. */
+/** What the rules allow: how to publish, and whether this person may only read. */
+export interface Allowed {
+  publishing: Publishing;
+  readOnly: boolean;
+}
+
+const noApprovalsFrom = (reviewers: unknown) =>
+  Array.isArray(reviewers) &&
+  reviewers.every((r) => (r as { minimum_approvals?: unknown } | null)?.minimum_approvals === 0);
+
+/**
+ * A pull request Wordwell can open and merge at once: no approvals from anyone,
+ * nothing to wait for. A setting Wordwell does not know counts as waiting.
+ */
 function pullRequestNeedsNobody({ parameters = {} }: RulesetRule): boolean {
-  return (
-    parameters.required_approving_review_count === 0 &&
-    !parameters.require_code_owner_review &&
-    !parameters.required_review_thread_resolution &&
-    !parameters.require_last_push_approval
-  );
+  if (parameters.required_approving_review_count !== 0) return false;
+  return Object.entries(parameters).every(([setting, value]) => {
+    switch (setting) {
+      case "required_approving_review_count":
+        return true;
+      case "require_code_owner_review":
+      case "required_review_thread_resolution":
+      case "require_last_push_approval":
+        return value === false;
+      case "required_reviewers":
+        return noApprovalsFrom(value);
+      default:
+        return HARMLESS_PULL_REQUEST_SETTINGS.has(setting);
+    }
+  });
 }
 
 /** What the older protection allows, or null if it stops both ways of publishing. */
-function protectionAllows(rule: RefUpdateRule, access: Access): Publishing | null {
+function protectionAllows(rule: RefUpdateRule, access: Access): Allowed | null {
   if (
     (rule.requiredStatusCheckContexts?.length ?? 0) > 0 ||
     rule.requiresCodeOwnerReviews ||
@@ -186,13 +246,15 @@ function protectionAllows(rule: RefUpdateRule, access: Access): Publishing | nul
   }
   // A count, even 0, means changes must go through a pull request. Only 0 can
   // be merged at once. Whether the person may merge is left to the publish,
-  // which explains a refusal to the owner (spec section 4.3).
+  // which explains a refusal to an owner or admin (spec section 4.3).
   if (rule.requiredApprovingReviewCount !== null) {
-    return rule.requiredApprovingReviewCount === 0 ? "pull-request" : null;
+    return rule.requiredApprovingReviewCount === 0
+      ? { publishing: "pull-request", readOnly: false }
+      : null;
   }
-  // Only meaningful for someone who could otherwise write. A reader can never
-  // push, whatever the rules are.
-  return access === "write" && !rule.viewerCanPush ? null : "direct";
+  // The protection can limit who may publish. Someone who may not can still
+  // read. A reader can never push, whatever the rules are.
+  return { publishing: "direct", readOnly: access === "write" && !rule.viewerCanPush };
 }
 
 /**
@@ -203,7 +265,7 @@ function protectionAllows(rule: RefUpdateRule, access: Access): Publishing | nul
 export async function publishingAllowed(
   github: GitHubApi,
   repository: Repository,
-): Promise<ApiResult<Publishing | null>> {
+): Promise<ApiResult<Allowed | null>> {
   const { owner, name, defaultBranch } = repository;
   const repo = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
   const rules = await allPages(
@@ -211,9 +273,11 @@ export async function publishingAllowed(
     `${repo}/rules/branches/${encodeURIComponent(defaultBranch)}`,
     (body: RulesetRule[]) => body,
   );
-  if (!rules.ok) return rules;
+  // Rulesets on a private repository need a paid GitHub plan. Without one it
+  // has none, and only the older protection can apply.
+  if (!rules.ok && rules.reason !== "plan_required") return rules;
   let publishing: Publishing = "direct";
-  for (const rule of rules.value) {
+  for (const rule of rules.ok ? rules.value : []) {
     if (rule.type === "pull_request" && pullRequestNeedsNobody(rule)) publishing = "pull-request";
     else if (!HARMLESS_RULES.has(rule.type)) return { ok: true, value: null };
   }
@@ -224,10 +288,16 @@ export async function publishingAllowed(
   if (!protection.ok) return protection;
   if (!protection.value.repository) return { ok: false, reason: "gone" };
   const rule = protection.value.repository.ref?.refUpdateRule;
-  if (!rule) return { ok: true, value: publishing };
+  if (!rule) return { ok: true, value: { publishing, readOnly: false } };
   const older = protectionAllows(rule, repository.access);
-  if (older === null) return { ok: true, value: null };
-  return { ok: true, value: older === "pull-request" ? older : publishing };
+  if (!older) return { ok: true, value: null };
+  return {
+    ok: true,
+    value: {
+      publishing: older.publishing === "pull-request" ? older.publishing : publishing,
+      readOnly: older.readOnly,
+    },
+  };
 }
 
 /** The plain-language answer for a GitHub call that did not work. */
@@ -251,6 +321,8 @@ export async function apiProblemResponse(
       log("repository_list_too_large");
       return problem("too_many_repositories");
     case "gone":
+    case "plan_required":
+    case "forbidden":
     case "unavailable":
       return problem("github_unavailable");
   }
@@ -261,9 +333,10 @@ const CHECK_COST = 2;
 
 /**
  * Runs the rules check on the unchecked repositories in `list` that `include`
- * picks, as far as this request's GitHub budget allows. Updates `list` in place
- * and drops repositories GitHub says the person can no longer open. `pending`
- * is true when some are left for the next request.
+ * picks, as far as this request's GitHub budget allows. Updates `list` in place.
+ * A repository GitHub says the person can no longer open is dropped. One GitHub
+ * gives no usable answer for is marked `failed`, and the rest carry on.
+ * `pending` is true when some are left for the next request.
  */
 async function checkRules(
   context: SignedInContext,
@@ -275,71 +348,106 @@ async function checkRules(
     const allowed = await publishingAllowed(context.github, repository);
     if (allowed.ok) {
       repository.status = allowed.value ? "usable" : "unusable";
-      if (allowed.value) repository.publishing = allowed.value;
+      if (allowed.value) {
+        repository.publishing = allowed.value.publishing;
+        if (allowed.value.readOnly) repository.access = "read";
+      }
     } else if (allowed.reason === "gone") {
       list.splice(list.indexOf(repository), 1);
     } else if (allowed.reason === "over_budget") {
       return { pending: true };
-    } else {
+    } else if (stopsRequest(allowed.reason)) {
       return apiProblemResponse(allowed.reason, context);
+    } else {
+      repository.status = "failed";
     }
   }
   return { pending: false };
 }
 
-/**
- * The person's usable repositories. `refresh` fetches the list from GitHub
- * again; otherwise the list kept with the session is used, and a new session
- * fetches it first. Rules checks left over from an earlier request continue.
- */
-async function listRepositories(context: SignedInContext, refresh: boolean): Promise<Response> {
-  const list = await loadRepositories(context, refresh);
-  if (list instanceof Response) return list;
-  const checked = await checkRules(context, list);
-  await context.session.saveRepositories(list);
-  if (checked instanceof Response) return checked;
-  return Response.json({
-    repositories: list.filter((r) => r.status === "usable").map(view),
-    // The web app asks again until this is false.
-    checking: checked.pending,
-  });
+interface Loaded {
+  list: RepositoryList;
+  /** Fetched from GitHub in this request, rather than read from the session. */
+  fresh: boolean;
 }
 
-async function loadRepositories(
-  context: SignedInContext,
-  refresh: boolean,
-): Promise<Repository[] | Response> {
-  const stored = refresh ? null : await context.session.repositories();
-  if (stored) return stored;
+/** The list kept with the session, or a new one from GitHub when `refresh` is set or there is none. */
+async function loadList(context: SignedInContext, refresh: boolean): Promise<Loaded | Response> {
+  const stored = await context.session.repositoryList();
+  if (stored && !refresh) return { list: stored, fresh: false };
   const fetched = await fetchRepositories(context.github);
   if (!fetched.ok) return apiProblemResponse(fetched.reason, context);
-  return fetched.value;
+  return {
+    list: {
+      version: crypto.randomUUID(),
+      ...fetched.value,
+      before: stored ? stored.repositories.map(key) : null,
+    },
+    fresh: true,
+  };
+}
+
+/**
+ * A fresh list replaces whatever is stored. Check results are saved only onto
+ * the list they came from, so a slow request cannot undo a newer Refresh.
+ */
+function saveList(context: SignedInContext, { list, fresh }: Loaded): Promise<void> {
+  return context.session.saveRepositoryList(list, fresh ? null : list.version);
+}
+
+/** Whether some repositories could not be listed or checked. */
+const incomplete = (list: RepositoryList) =>
+  list.incomplete || list.repositories.some((r) => r.status === "failed");
+
+/**
+ * The person's usable repositories. Rules checks left over from an earlier
+ * request continue. `checking` tells the web app to ask again. Repositories
+ * whose check failed are not tried again here, so the asking comes to an end.
+ */
+async function listRepositories(context: SignedInContext, refresh: boolean): Promise<Response> {
+  const loaded = await loadList(context, refresh);
+  if (loaded instanceof Response) return loaded;
+  const { repositories } = loaded.list;
+  const checked = await checkRules(context, repositories);
+  await saveList(context, loaded);
+  if (checked instanceof Response) return checked;
+  return Response.json({
+    repositories: repositories.filter((r) => r.status === "usable").map(view),
+    checking: checked.pending,
+    incomplete: incomplete(loaded.list),
+  });
 }
 
 /**
  * Where GitHub sends the person after they add repositories to Wordwell (the
  * GitHub App's Setup URL). GitHub's installation number is not trusted: it must
  * be one of this person's own, from GitHub's answer to their own token. The web
- * app refreshes the list first.
+ * app refreshes the list first. Only repositories that were not in the list
+ * before that refresh are reported. With no earlier list, `known` is false and
+ * every repository in the installation is reported.
  */
 async function addedRepositories(context: SignedInContext): Promise<Response> {
   const id = context.url.searchParams.get("installation_id") ?? "";
   if (!/^\d{1,15}$/.test(id)) return problem("installation_not_found");
-  const list = await loadRepositories(context, false);
-  if (list instanceof Response) return list;
+  const loaded = await loadList(context, false);
+  if (loaded instanceof Response) return loaded;
+  const { repositories, before } = loaded.list;
   const inInstallation = (r: Repository) => r.installationId === Number(id);
-  if (!list.some(inInstallation)) return problem("installation_not_found");
+  if (!repositories.some(inInstallation)) return problem("installation_not_found");
 
-  const checked = await checkRules(context, list, inInstallation);
-  await context.session.saveRepositories(list);
+  const checked = await checkRules(context, repositories, inInstallation);
+  await saveList(context, loaded);
   if (checked instanceof Response) return checked;
-  const added = list.filter(inInstallation);
+  const earlier = new Set(before ?? []);
+  const fresh = repositories.filter((r) => inInstallation(r) && !earlier.has(key(r)));
   return Response.json({
-    added: added.filter((r) => r.status === "usable").map(view),
-    unusable: added
+    known: before !== null,
+    added: fresh.filter((r) => r.status === "usable").map(view),
+    unusable: fresh
       .filter((r) => r.status === "unusable")
       .map(({ owner, name, installationUrl }) => ({ owner, name, removeUrl: installationUrl })),
     checking: checked.pending,
+    incomplete: fresh.some((r) => r.status === "failed"),
   });
 }
 
@@ -347,26 +455,31 @@ async function addedRepositories(context: SignedInContext): Promise<Response> {
  * The shared check that every repository route goes through, in the router. The
  * repository must be in the person's list and usable, and `needs: "write"` also
  * requires write access. No GitHub call is made for a repository that is not in
- * the list.
+ * the list. One that was never checked, or whose check failed, is checked now.
  */
 export async function openRepository(
   context: SignedInContext,
   needs: Access,
 ): Promise<Repository | Response> {
   const asked = (context.url.searchParams.get("repository") ?? "").toLowerCase();
-  const list = await loadRepositories(context, false);
-  if (list instanceof Response) return list;
-  const isAsked = (r: Repository) => `${r.owner}/${r.name}`.toLowerCase() === asked;
-  const repository = list.find(isAsked);
+  const loaded = await loadList(context, false);
+  if (loaded instanceof Response) return loaded;
+  const { repositories } = loaded.list;
+  const isAsked = (r: Repository) => key(r) === asked;
+  const repository = repositories.find(isAsked);
   if (!repository) return problem("repository_not_found");
 
-  if (repository.status === "unchecked") {
-    const checked = await checkRules(context, list, isAsked);
-    await context.session.saveRepositories(list);
+  if (repository.status === "unchecked" || repository.status === "failed") {
+    repository.status = "unchecked";
+    const checked = await checkRules(context, repositories, isAsked);
+    await saveList(context, loaded);
     if (checked instanceof Response) return checked;
-    if (!list.includes(repository)) return problem("repository_not_found");
+    if (!repositories.includes(repository)) return problem("repository_not_found");
   }
-  if (repository.status === "unusable") return problem("repository_unusable");
+  // checkRules can leave it unchecked (out of budget) or failed.
+  const { status } = repository as { status: RepositoryStatus };
+  if (status === "unchecked" || status === "failed") return problem("repository_not_checked");
+  if (status === "unusable") return problem("repository_unusable");
   if (needs === "write" && repository.access !== "write") return problem("read_only");
   return repository;
 }
