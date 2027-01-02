@@ -124,6 +124,17 @@ curl -s https://wordwell.page/api/session
 The last two show `200` and a signed-out message. Then sign in, reload, sign out and reload in a
 browser.
 
+## Number a release
+
+Merging into `main` deploys but gives no number. After checking the deployment, create the release. For
+a test release:
+
+```bash
+gh release create web-v0.9.0 --target main --prerelease --title "Wordwell web 0.9.0" --notes-file <file>
+```
+
+Do not use a tag that starts with `v`. Those build the desktop app's installers.
+
 ## Undo a deployment
 
 ```bash

@@ -557,6 +557,8 @@
   <a class="back" href={REPOSITORY_LIST}>Repositories</a>
   <h1>{repository}</h1>
   {#if tree?.repository.access === "read"}<span class="badge">Read-only</span>{/if}
+  <!-- In a new tab, so that text being edited stays open. -->
+  <a class="guide" href="/guide" target="_blank" rel="noopener">Guide</a>
 </header>
 
 {#if problem}
@@ -714,6 +716,10 @@
     margin: 0;
     font-size: 1rem;
     overflow-wrap: anywhere;
+  }
+
+  header .guide {
+    margin-left: auto;
   }
 
   .back,

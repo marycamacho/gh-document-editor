@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, catching up with a changed document, organizing documents and folders, and keeping links working are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, catching up with a changed document, organizing documents and folders, keeping links working, installing the app from the browser, and the user guide are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -296,7 +296,8 @@ Browser                               Service                      GitHub
 - Svelte 5, TypeScript and CodeMirror 6, reusing code from version 0.1 where it fits. `node-diff3` compares versions of a document, in the browser. The editor loads when a person first edits. It is in a shadow root, where the content security policy allows its styles.
 - `@lezer/markdown`, which CodeMirror also uses, finds links and their exact places in a document's text. It loads when something moves or is deleted.
 - `marked` and DOMPurify render documents. Mermaid draws diagrams in the browser, and loads only when a document has one. Its license (MIT) and the notices for the code it includes are shipped with the app.
-- A web app manifest and icons make it installable.
+- A web app manifest and icons make it installable. There is no service worker, so the browser keeps no documents for offline use. The only text it keeps is the person's own unpublished text (section 4.3).
+- The user guide is a page of its own, `/guide`. It can be read without signing in and is linked from the sign-in screen, the repository list and every repository. It opens in a new tab, so text being edited stays open.
 
 ### 5.2 Service
 
@@ -372,7 +373,7 @@ Requests:
 
 Browser:
 
-- A strict content security policy. Scripts load only from the app's own address.
+- A strict content security policy. Scripts, and the manifest for installing the app, load only from the app's own address.
 - Rendered documents and diagrams are sanitized. Opening a document never contacts another site.
 - Links that open a new tab have no access to the app's window.
 
@@ -455,12 +456,12 @@ Done:
 - [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
 - [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
 - [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves. It is released together with #6, because without it moving a document can break its links
+- [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
 
 To complete version 1.0.0, in this order:
 
-1. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
-2. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
-3. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+1. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+2. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
 
@@ -469,7 +470,7 @@ After version 1.0.0:
 
 ## 12. Decisions
 
-1. **Version number.** Test releases use numbers below 1.0.0.
+1. **Version number.** Test releases use numbers below 1.0.0. A release of the web app is tagged `web-v<number>` on `main`, for example `web-v0.9.0`, and a test release is marked as a pre-release on GitHub. Tags that start with `v` belong to the desktop app and build its installers. *Changed January 2, 2027.*
 2. **Host and address.** Cloudflare Workers, at `wordwell.page`.
 3. **Who can use the service.** Anyone with a GitHub account. *Changed December 31: there is no list of allowed owners during testing.*
 4. **Expiring tokens.** Yes.

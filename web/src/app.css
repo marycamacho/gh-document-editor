@@ -77,6 +77,12 @@ a {
   background: #991b1b;
 }
 
+.guide {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -6,4 +6,5 @@
   <h1>Wordwell</h1>
   <p role="status">{message}</p>
   <a class="button" href="/auth/sign-in">Sign in with GitHub</a>
+  <p><a class="guide" href="/guide" target="_blank" rel="noopener">How to use Wordwell</a></p>
 </main>

@@ -39,6 +39,8 @@ repository list, and listing, reading, publishing and organizing documents. It a
 | Finding links in a document's text | `web/src/lib/addresses.ts` |
 | Keeping links working when something moves | `web/src/lib/move-links.ts` and `web/src/lib/repository-text.ts` |
 | Page security headers | `web/public/_headers` |
+| The user guide, at `/guide` | `web/guide.html` |
+| What a phone or computer needs to install the app | `web/public/manifest.webmanifest`, and the icons next to it. All the artwork is in `design/icons/` |
 
 ```bash
 npm install
@@ -74,7 +76,7 @@ A small Tauri desktop app that lets non-technical team members edit and create m
 GitHub repo. Every edit lands on its own auto-created branch and arrives as a pull request — the
 person never sees git.
 
-Setup guide to send team members:
+Setup guide for the desktop app, to send team members:
 [docs/user-guide.md](docs/user-guide.md). Agent working rules: [AGENTS.md](AGENTS.md).
 
 ### Stack
