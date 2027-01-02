@@ -258,6 +258,20 @@ async function merge(
   return last!;
 }
 
+/** GitHub refuses a pull request with a longer title. */
+const MAX_TITLE = 256;
+
+/** The commit message, cut off if it is too long for a title, but never inside a character. */
+function titleFrom(message: string): string {
+  if (message.length <= MAX_TITLE) return message;
+  let title = "";
+  for (const { segment } of new Intl.Segmenter("en").segment(message)) {
+    if (title.length + segment.length >= MAX_TITLE) break;
+    title += segment;
+  }
+  return `${title}…`;
+}
+
 /** Opens a pull request, merges it at once, and leaves no branch behind either way. */
 async function publishThroughPullRequest(
   context: RepositoryContext,
@@ -287,7 +301,7 @@ async function publishThroughPullRequest(
     outcome = created;
   } else {
     const opened = await github.change<{ number: number }>("POST", `${repo}/pulls`, {
-      title: change.message,
+      title: titleFrom(change.message),
       head: branch,
       base: repository.defaultBranch,
     });

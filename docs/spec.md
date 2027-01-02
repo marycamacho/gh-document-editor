@@ -332,7 +332,7 @@ If the person types more after a lost answer and saves again, the service finds 
 
 The browser remembers which version an edit started from. **Update my copy** compares that version, the person's text and the latest version.
 
-Each commit message is `Docs: <action> <path>`, for example `Docs: update docs/guide.md` or `Docs: rename folder docs to manual`. Commits are recorded under the signed-in person's GitHub account.
+Each commit message is `Docs: <action> <path>`, for example `Docs: update docs/guide.md` or `Docs: rename folder docs to manual`. A pull request has the same text as its title, cut off after 256 characters, which is GitHub's limit. The commit keeps all of it. Commits are recorded under the signed-in person's GitHub account.
 
 ## 6. Security requirements
 

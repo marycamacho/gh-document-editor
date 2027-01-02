@@ -325,6 +325,60 @@ describe("when the repository changed since the person looked", () => {
   });
 });
 
+describe("the title of a pull request", () => {
+  beforeEach(() => {
+    github.rules = [NEEDS_PULL_REQUEST];
+  });
+  /** Moves guide.md into a folder, and gives the one title and the one new commit message. */
+  async function moveInto(folder: string) {
+    github = new FakeRepository({ "guide.md": "Guide\n", [`${folder}/other.md`]: "" });
+    github.rules = [NEEDS_PULL_REQUEST];
+    const response = await move("guide.md", `${folder}/guide.md`)(await signedIn());
+    expect(response.status).toBe(200);
+    expect(github.files[`${folder}/guide.md`]!.text).toBe("Guide\n");
+    expect(github.pulls).toEqual([expect.objectContaining({ merged: true })]);
+    expect(github.history).toHaveLength(2);
+    return { title: github.pulls[0]!.title, message: github.history[1]! };
+  }
+  const messageFor = (folder: string) => `Docs: move guide.md to ${folder}/guide.md`;
+  /** A folder name that makes the message this long. */
+  const folderFor = (length: number) => "x".repeat(length - messageFor("").length);
+
+  it("is the whole message when GitHub accepts it", async () => {
+    const message = messageFor(folderFor(256));
+    expect(message).toHaveLength(256);
+    expect(await moveInto(folderFor(256))).toEqual({ title: message, message });
+  });
+
+  it("is shortened when it is too long, and the commit keeps both full paths", async () => {
+    const message = messageFor(folderFor(257));
+    const moved = await moveInto(folderFor(257));
+    expect(moved.message).toBe(message);
+    expect(moved.title).toBe(`${message.slice(0, 255)}…`);
+  });
+
+  it("keeps the full paths when the repository only allows rebasing", async () => {
+    const folder = folderFor(300);
+    github = new FakeRepository({ "guide.md": "Guide\n", [`${folder}/other.md`]: "" });
+    github.rules = [NEEDS_PULL_REQUEST];
+    github.settings = { squashMergeAllowed: false, rebaseMergeAllowed: true, mergeCommitAllowed: false };
+    expect((await move("guide.md", `${folder}/guide.md`)(await signedIn())).status).toBe(200);
+    expect(github.mergeMethod).toBe("rebase");
+    expect(github.history[1]).toBe(messageFor(folder));
+  });
+
+  // Each start puts the limit at a different place in the character.
+  const places = ["\u{1F600}", "👩‍👩‍👧", "e\u0301"].flatMap((character) =>
+    Array.from({ length: character.length }, (_, start) => [character, start] as const),
+  );
+  it.each(places)("does not cut %s in half, after %i letters", async (character, start) => {
+    const { title, message } = await moveInto("x".repeat(start) + character.repeat(200));
+    expect(title.length).toBeLessThanOrEqual(256);
+    expect(title.endsWith(`${character}…`)).toBe(true);
+    expect(message.startsWith(title.slice(0, -1))).toBe(true);
+  });
+});
+
 describe("details", () => {
   it.each(["docs", "docs/deep"])("does not delete %s, which has something in it", async (path) => {
     expect(await errorOf(await removeFolder(path)(await signedIn()))).toBe("folder_not_empty");

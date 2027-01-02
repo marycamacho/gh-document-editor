@@ -31,6 +31,7 @@ interface Sent {
   head: string;
   base: string;
   merge_method: string;
+  commit_title?: string;
   content: string;
   query: string;
   variables: Record<string, string>;
@@ -163,6 +164,7 @@ export class FakeRepository {
     }
     if (path === "POST /pulls") {
       expect(body.base).toBe("main");
+      if (body.title.length > 256) return this.no(422, "Validation Failed");
       this.pulls.push({ title: body.title, head: body.head, state: "open", merged: false });
       return { json: { number: this.pulls.length }, status: 201 };
     }
@@ -178,7 +180,7 @@ export class FakeRepository {
         if (before[p]?.text !== file.text) files[p] = file;
       }
       for (const p of Object.keys(before)) if (!commit.files[p]) delete files[p];
-      this.branches.set("main", this.save({ message: pull.title, files, parent }));
+      this.branches.set("main", this.save({ message: body.commit_title ?? commit.message, files, parent }));
       return { json: { merged: true } };
     }
     if (pull && path.startsWith("PATCH")) {
