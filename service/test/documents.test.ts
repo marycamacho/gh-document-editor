@@ -117,8 +117,23 @@ describe("the list of documents", () => {
       repository: { owner: "team", name: "handbook", access: "write" },
       documents: ["README.md", "docs/guide.md", "docs/notes..md"],
       folders: ["plans"],
+      otherFiles: { docs: 2 },
       complete: true,
     } satisfies TreeAnswer);
+  });
+
+  it("counts the files that are not shown, in the closest folder that is", async () => {
+    github.tree = tree(
+      file("a/b/guide.md"),
+      file("a/b/picture.png"),
+      file("a/b/images/deep/one.png"),
+      file("a/linked", "120000"),
+      { path: "a/module", mode: "160000", type: "commit" },
+      file("empty/.gitkeep"),
+      file("src/main.ts"),
+    );
+    const response = await listDocuments(await signedIn());
+    expect((await response.json<TreeAnswer>()).otherFiles).toEqual({ "a/b": 2, a: 2 });
   });
 
   it("has every ending GitHub treats as markdown, in any letter case", async () => {

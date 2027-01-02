@@ -139,3 +139,27 @@ export const publish = (repository: string, path: string, text: string, base: st
     `/api/document?${query({ repository, path, ...(base === null ? {} : { base }) })}`,
     { method: "PUT", headers: APP_HEADER, body: text },
   );
+
+/** Renames or moves. `base`: the version the person sees. Returns the version that was moved. */
+export const moveDocument = (repository: string, path: string, to: string, base: string) =>
+  ask<PublishAnswer>(`/api/document/move?${query({ repository, path, to, base })}`, CHANGE);
+
+const DELETE: RequestInit = { method: "DELETE", headers: APP_HEADER };
+
+/** Only if `base`, the version the person sees, is still the published one. */
+export async function deleteDocument(repository: string, path: string, base: string): Promise<void> {
+  await send(`/api/document?${query({ repository, path, base })}`, DELETE);
+}
+
+export async function createFolder(repository: string, path: string): Promise<void> {
+  await send(`/api/folder?${query({ repository, path })}`, CHANGE);
+}
+
+export async function renameFolder(repository: string, path: string, to: string): Promise<void> {
+  await send(`/api/folder/rename?${query({ repository, path, to })}`, CHANGE);
+}
+
+/** Only if it is empty. */
+export async function deleteFolder(repository: string, path: string): Promise<void> {
+  await send(`/api/folder?${query({ repository, path })}`, DELETE);
+}

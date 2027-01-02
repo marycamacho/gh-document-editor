@@ -49,15 +49,18 @@ it again, unarchive it on GitHub.`,
 
 export function messageForOwner(
   repository: string,
-  path: string,
+  /** The document that could not be saved, or the action that could not be done. */
+  about: string | { action: string; path: string },
   time: Date,
   { cause, reason }: RefusedPublish,
 ): string {
   const utc = time.toISOString().slice(0, 16).replace("T", " ");
+  const isSave = typeof about === "string";
+  const what = isSave ? `Document: ${about}` : `Action: ${about.action}\nPath: ${about.path}`;
   return [
-    `Wordwell could not save a change to ${repository}.\nDocument: ${path}\nTime: ${utc} UTC`,
+    `Wordwell could not save a change to ${repository}.\n${what}\nTime: ${utc} UTC`,
     EXPLANATIONS[cause],
     ...(reason ? [`GitHub said: ${reason}`] : []),
-    "The person's changes are safe in Wordwell on their device.",
+    ...(isSave ? ["The person's changes are safe in Wordwell on their device."] : []),
   ].join("\n\n");
 }

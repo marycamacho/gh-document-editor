@@ -5,15 +5,18 @@
  */
 
 /** Made by the app in a new folder, because git cannot store an empty one. */
-const FOLDER_MARKER = ".gitkeep";
+export const FOLDER_MARKER = ".gitkeep";
 
 /**
  * No empty part, and no part that starts with a dot. That covers `..`, which means
  * "the folder above". Two dots inside a name, as in `notes..md`, are fine.
  */
-function isPlainPath(path: string): boolean {
+export function isPlainPath(path: string): boolean {
   return path.split("/").every((part) => part && !part.startsWith("."));
 }
+
+export const folderOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+export const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 
 /** Every ending GitHub treats as markdown, in any letter case. */
 const MARKDOWN_ENDING = /\.(md|markdown|mdown|mkdn?|mdwn)$/i;

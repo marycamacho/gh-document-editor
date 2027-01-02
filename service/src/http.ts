@@ -71,6 +71,19 @@ const PROBLEMS: Record<ProblemCode, readonly [status: number, message: string]> 
     409,
     "This document was moved, renamed or deleted while you were editing, so your changes were not saved. They are still here, on this device.",
   ],
+  document_changed_not_deleted: [
+    409,
+    "This document changed after you opened it, so it was not deleted. Read the latest version first. You can delete it after that.",
+  ],
+  folder_name_taken: [
+    409,
+    "Something with this name is already in this folder. It can be a file that Wordwell does not show. Choose another name.",
+  ],
+  folder_not_found: [404, "This folder is no longer here. It may have been renamed or deleted."],
+  folder_not_empty: [
+    409,
+    "This folder is not empty, so it was not deleted. It can hold files that Wordwell does not show.",
+  ],
   name_taken: [409, "A document with this name is already in this folder. Choose another name."],
   publish_refused: [409, "Your changes could not be saved."],
   unexpected: [500, "Something went wrong on our side. Try again in a minute."],

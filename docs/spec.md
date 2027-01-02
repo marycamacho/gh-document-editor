@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, and catching up with a changed document are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, catching up with a changed document, and organizing documents and folders are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -222,10 +222,14 @@ The person taps **New document**, gives a title and picks a folder. The file nam
 
 Each action asks for confirmation, names the document, and is published as soon as it is confirmed. A deleted document stays in the repository's history, and the repository owner can restore it in GitHub.
 
-- **Rename** and **Move** also update links (section 4.9).
+- **Rename** and **Move** also update links (section 4.9). A renamed document can keep the ending it has.
 - **Delete** first lists the documents that link to it. It does not change them.
 
-These actions are not available while the person has unpublished changes to the document on that device. If someone else is editing it, the app says who before the person confirms.
+The actions are behind **Rename, move or delete** on the open document. They are not available while the person has unpublished changes to the document on that device. If someone else is editing it, the app says who before the person confirms.
+
+Rename and Move take the newest version of the document along, even if someone else just changed it. Delete works only on the version the person sees. If the document changed after they opened it, the app says so, shows the newest version and deletes nothing.
+
+Updating links, and listing them before a delete, come with #15.
 
 ### 4.8 Folders
 
@@ -233,7 +237,11 @@ These actions are not available while the person has unpublished changes to the 
 - **Rename folder** renames it with everything inside. If it holds files the app does not show, the app says how many before the person confirms. Links are updated (section 4.9).
 - **Delete folder** works only when the folder is empty. If it holds files the app does not show, the app says so and does not delete it.
 
-Each action is published as soon as it is confirmed.
+**New folder** is at the top of the tree. The **⋯** button next to a folder offers all three. Renaming a folder is not available while the person has unpublished changes, on that device, to a document inside it. If someone else is editing a document inside it, the app says who and which document before the person confirms.
+
+Each action is published as soon as it is confirmed. What someone else adds to a folder at the same moment moves along with a rename, and stops a delete.
+
+Git does not keep a folder with nothing in it. So a folder that was not made in the app disappears when its last document is moved or deleted.
 
 ### 4.9 Links and images when something moves
 
@@ -312,7 +320,7 @@ It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 out
 | Check for a newer version | Read the document and compare its identifier. If it is different, `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
 | Show who is editing, or start editing | `GET /repos/{o}/{r}`, to check that the person can still open the repository |
 | Get the version an edit started from | `GET /repos/{o}/{r}/git/blobs/{sha}` |
-| Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action |
+| Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action. Files are moved by their identifiers, so their content is never read or changed. A renamed folder is moved as a whole, so it takes the same few requests however many files it holds |
 | Publish the first document in an empty repository | `PUT /repos/{o}/{r}/contents/{path}`. The other calls need a branch that exists |
 | Publish through a pull request | The same commit, then `POST /git/refs` for a temporary branch, `POST /pulls`, `PUT /pulls/{n}/merge` with a merge method the repository allows, and `DELETE /git/refs/heads/{temporary}`. If the merge is refused, the pull request is closed and the branch deleted |
 
@@ -324,7 +332,7 @@ If the person types more after a lost answer and saves again, the service finds 
 
 The browser remembers which version an edit started from. **Update my copy** compares that version, the person's text and the latest version.
 
-Each commit message is `Docs: <action> <path>`. Commits are recorded under the signed-in person's GitHub account.
+Each commit message is `Docs: <action> <path>`, for example `Docs: update docs/guide.md` or `Docs: rename folder docs to manual`. Commits are recorded under the signed-in person's GitHub account.
 
 ## 6. Security requirements
 
@@ -393,6 +401,11 @@ Operations:
 | Someone else is editing the document | On tapping Edit: who and since when, with **Go back** and **Edit anyway** |
 | Document open for editing in another tab | On tapping Edit: "You are already editing this document in another tab of this browser. Continue there, or close it there and try again." |
 | Name of a new document taken by someone else | "A document with this name is already in this folder. Choose another name.", with a way to change it and keep the text |
+| Renaming, moving, deleting or creating a folder is refused: new rules, lost write access or archived repository | "This could not be done, and nothing was changed.", with a message to copy and send to an owner or admin of the repository |
+| Document changed after the person opened it, and they delete it | "This document changed after you opened it, so it was not deleted. Read the latest version first. You can delete it after that." The newest version is shown |
+| Folder no longer there | "This folder is no longer here. It may have been renamed or deleted." The tree is updated |
+| Deleting a folder that is not empty | What it holds, and how many files that Wordwell does not show |
+| Name of a folder already in use, also by a file the app does not show | "Something with this name is already in this folder. It can be a file that Wordwell does not show. Choose another name." |
 | Document not saved as UTF-8 | On tapping Edit: "Wordwell can show this document but not edit it, because its text is not saved as UTF-8." |
 | The browser will not keep a copy of the text | "This browser could not keep a copy of your text. Save it, or copy it somewhere safe, before you leave this page." The question on closing says the text is lost if they don't save, and there is no **Keep for later** |
 | Repository too large to list completely | "This repository is too large to show in full" |
@@ -422,14 +435,14 @@ Done:
 - [#3](https://github.com/marycamacho/gh-document-editor/issues/3) Browse and read documents
 - [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
 - [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
+- [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
 
 To complete version 1.0.0, in this order:
 
-1. [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
-2. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves
-3. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
-4. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
-5. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+1. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves. It is released together with #6, because until then moving a document can break its links
+2. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
+3. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+4. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
 

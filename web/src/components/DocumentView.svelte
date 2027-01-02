@@ -19,6 +19,8 @@
     opening,
     handled,
     onedit,
+    onmenu,
+    onshown,
     onmissing,
     ondeleted,
   }: {
@@ -36,6 +38,10 @@
     /** The editor is being opened. */
     opening: boolean;
     onedit: () => void;
+    /** Shows what else the person can do with it. */
+    onmenu: () => void;
+    /** The document was fetched, and this is what the person sees. */
+    onshown: (content: Uint8Array) => void;
     /** Deals with a problem that is about more than this document, and says whether it did. */
     handled: (error: api.Problem) => boolean;
     /** The document is not in the repository any more. */
@@ -70,11 +76,10 @@
       return;
     }
     try {
-      const markdown = new TextDecoder().decode(
-        content ?? (await api.getDocument(repository, path)),
-      );
+      const stored = content ?? (await api.getDocument(repository, path));
       if (turn !== latest) return;
-      body.append(renderDocument(markdown, source));
+      onshown(stored);
+      body.append(renderDocument(new TextDecoder().decode(stored), source));
       loading = false;
       goToAnchor();
       await drawDiagrams(body, source);
@@ -114,7 +119,12 @@
   {#if beingEdited}<p class="notice" role="status">{beingEdited}</p>{/if}
   {#if draft}
     <div class="notice">
-      <p>You have changes to this document that are not saved yet. They are only on this device.</p>
+      <p>
+        You have changes to this document that are not saved yet. They are only on this device.
+        {#if canEdit && draft.base !== null}
+          Save or delete them before you rename, move or delete the document.
+        {/if}
+      </p>
       <div class="actions">
         {#if canEdit}
           <button class="button" type="button" disabled={opening} onclick={onedit}
@@ -126,9 +136,14 @@
       </div>
     </div>
   {:else if canEdit && !loading && !problem}
-    <button class="button" type="button" disabled={opening} onclick={onedit}
-      >{opening ? "Opening…" : "Edit"}</button
-    >
+    <div class="actions">
+      <button class="button" type="button" disabled={opening} onclick={onedit}
+        >{opening ? "Opening…" : "Edit"}</button
+      >
+      <button class="button secondary" type="button" disabled={opening} onclick={onmenu}
+        >Rename, move or delete</button
+      >
+    </div>
   {/if}
   {#if loading}
     <p role="status">Loading…</p>

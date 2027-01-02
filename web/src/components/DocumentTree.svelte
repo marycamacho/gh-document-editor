@@ -11,6 +11,8 @@
     filtering,
     unpublished,
     beingEdited,
+    onmenu,
+    busy,
   }: {
     nodes: TreeNode[];
     repository: string;
@@ -23,6 +25,10 @@
     unpublished: ReadonlySet<string>;
     /** Who else is editing a document, in words, by path. */
     beingEdited: ReadonlyMap<string, string>;
+    /** Shows what the person can do with a folder. Null if they can only read. */
+    onmenu: ((folder: string) => void) | null;
+    /** They are doing something else. */
+    busy: boolean;
   } = $props();
 
   function toggle(folder: string) {
@@ -50,13 +56,24 @@
           {@render level(node.children)}
         {:else}
           {@const open = openFolders.has(node.path)}
-          <button
-            class="row folder"
-            class:open
-            type="button"
-            aria-expanded={open}
-            onclick={() => toggle(node.path)}>{node.name}</button
-          >
+          <div class="line">
+            <button
+              class="row folder"
+              class:open
+              type="button"
+              aria-expanded={open}
+              onclick={() => toggle(node.path)}>{node.name}</button
+            >
+            {#if onmenu}
+              <button
+                class="more"
+                type="button"
+                disabled={busy}
+                aria-label={`Change folder ${node.name}`}
+                onclick={() => onmenu(node.path)}>⋯</button
+              >
+            {/if}
+          </div>
           {#if open}{@render level(node.children)}{/if}
         {/if}
       </li>
@@ -99,6 +116,34 @@
     contain-intrinsic-height: auto 44px;
   }
 
+  .line {
+    display: flex;
+    /* As for .row, which is inside it here. */
+    content-visibility: auto;
+    contain-intrinsic-height: auto 44px;
+  }
+
+  .line .row {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .more {
+    flex-shrink: 0;
+    width: 44px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .more:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
   .being-edited {
     width: 100%;
     color: var(--text-muted);
@@ -107,7 +152,8 @@
   }
 
   a.row:hover,
-  button.row:hover {
+  button.row:hover,
+  .more:hover:enabled {
     background: var(--bg-subtle);
   }
 
