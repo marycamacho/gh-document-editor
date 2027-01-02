@@ -465,6 +465,10 @@
                 "files that Wordwell does not show. They move",
               )[0]} with the folder.
             </p>
+            <p class="notice">
+              Other things can depend on this folder's name, such as a website or a program, and stop
+              working. Check with the person who looks after this repository first.
+            </p>
           {/if}
           {#if !seen.complete}
             <p>This repository is too large to show in full, so the folder can hold more files.</p>

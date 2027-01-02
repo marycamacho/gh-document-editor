@@ -31,7 +31,7 @@ describe("the guide", () => {
     for (const link of guide.querySelectorAll("a")) {
       const href = link.getAttribute("href")!;
       if (href.startsWith("#")) expect(guide.getElementById(href.slice(1)), href).not.toBeNull();
-      else expect(href).toBe("/");
+      else expect(["/", "mailto:support@wordwell.page"]).toContain(href);
     }
     expect(guide.querySelector("script, img, iframe")).toBeNull();
   });
@@ -56,7 +56,7 @@ describe("the installed app", () => {
     expect(icons.length).toBeGreaterThan(0);
     for (const { src, sizes } of icons) expect(size(src), src).toBe(sizes);
     expect(size("/apple-touch-icon.png")).toBe("180x180");
-    for (const page of ["index.html", "guide.html"]) {
+    for (const page of ["index.html", "guide.html", "privacy.html"]) {
       const links = [...read(page).matchAll(/rel="(?:apple-touch-)?icon" href="([^"]+)"/g)];
       expect(links).toHaveLength(3);
       for (const [, href] of links) expect(() => read(`public${href}`), href).not.toThrow();

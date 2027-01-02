@@ -8,6 +8,7 @@ import { versionOf } from "./lib/text";
 vi.mock("./lib/api", async (original) => ({
   ...(await original<typeof api>()),
   getSession: vi.fn(),
+  signOut: vi.fn(),
   getRepositories: vi.fn(),
   getTree: vi.fn(),
   getDocument: vi.fn(),
@@ -784,6 +785,19 @@ describe("the message about changes that are not saved", () => {
   });
 });
 
+describe("signing out", () => {
+  it("leaves no repository name for the next person", async () => {
+    vi.mocked(api.signOut).mockResolvedValue(undefined);
+    await open(A);
+    expect(JSON.stringify(localStorage)).toContain(REPOSITORY);
+    await goTo("#/");
+    await tap("Sign out");
+    await shows("You are signed out.");
+    expect(JSON.stringify(localStorage)).not.toContain(REPOSITORY);
+    expect(JSON.stringify(sessionStorage)).not.toContain(REPOSITORY);
+  });
+});
+
 describe("the name of a new document", () => {
   it("cannot be one that unpublished text on this device uses", async () => {
     const old = { path: "goals.md", base: "a".repeat(40), text: "My goals\n" };
@@ -1470,6 +1484,7 @@ describe("renaming, moving and deleting", () => {
     await folderMenu("docs");
     await tapIn("Rename");
     await inDialog("This folder holds 3 files that Wordwell does not show. They move with the folder.");
+    await inDialog("Other things can depend on this folder's name");
     await fill("input", "manual");
     await tapIn("Rename");
     await shows("The folder is now named manual.");

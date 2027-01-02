@@ -54,6 +54,36 @@ describe("a document", () => {
   });
 });
 
+describe("settings at the top of a document", () => {
+  const box = (page: HTMLElement) => page.querySelector("details.document-settings");
+
+  it.each(["\n", "\r\n"])("are in a closed box, and not part of the text", (end) => {
+    const page = render(["---", "title: Team <b>handbook</b>", "tags:", "  - a", "---", "# Welcome", ""].join(end));
+    expect(page.firstElementChild).toBe(box(page));
+    expect(box(page)?.hasAttribute("open")).toBe(false);
+    expect(box(page)?.querySelector("summary")?.textContent).toBe("Document settings");
+    expect(box(page)?.querySelector("pre")?.textContent).toContain("title: Team <b>handbook</b>");
+    expect([...page.querySelectorAll("h1, h2")].map((h) => h.textContent)).toEqual(["Welcome"]);
+  });
+
+  it.each([
+    "---\n\nNote: text\n\n---\n\nMore\n",
+    "---\nJust text\n---\n",
+    "---\ntitle: never closed\n",
+    "# Title\n\n---\ntitle: later\n---\n",
+    "---\nhttps://example.com\n---\n",
+  ])("are not seen in %j", (markdown) => {
+    expect(box(render(markdown))).toBeNull();
+  });
+
+  it("stay fast with text made to be slow", () => {
+    const start = performance.now();
+    render(`---\na: b\n${"#\n".repeat(20_000)}`);
+    render(`---\n${"#\n".repeat(20_000)}`);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
+
 describe("a hostile document", () => {
   it.each([
     "<script>alert(1)</script>",

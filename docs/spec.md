@@ -31,7 +31,7 @@ Goals:
 - Nobody overwrites another person's work without seeing it first.
 - Adding a repository needs no code change and no new release.
 - Access follows GitHub permissions. The app has no permission system of its own.
-- The app names no business or person in its interface, messages or guide.
+- The app names no business or person in its interface, messages or guide. The privacy policy names who runs the service, because people have to know who is responsible.
 
 Not in version 1.0:
 
@@ -69,7 +69,7 @@ A repository that was added appears in Wordwell for every person who can open it
 
 ### 3.2 What each person sees
 
-The repository list holds the repositories that have the GitHub App installed, that this person can open, and that can be used (section 3.3). It is fetched at each sign-in and when the person taps **Refresh**. A person works in one repository at a time and can switch to another from the list. The app opens the last repository used on that device.
+The repository list holds the repositories that have the GitHub App installed, that this person can open, and that can be used (section 3.3). It is fetched at each sign-in and when the person taps **Refresh**. A person works in one repository at a time and can switch to another from the list. The app opens the last repository used on that device. Signing out removes its name from the device.
 
 | GitHub permission | What the person can do |
 |---|---|
@@ -122,6 +122,7 @@ The person taps **Sign in with GitHub** and approves the app once. They return s
 
 - The repository shows as a tree of folders and documents. A filter box narrows it by name.
 - Tapping a document shows it as a formatted page. Where the document has an image, the page shows the image's description and says that images are not shown yet.
+- Some websites made from documents keep settings at the top of a file, between two lines of dashes. The page shows them in a closed box, **Document settings**. In the editor they are part of the text.
 - Mermaid diagrams, which are written as text in the document, show as diagrams. If one cannot be drawn, the page shows its text and says so. In the editor they are edited as text, and Preview shows the diagram.
 - A link to another document in the repository opens it in the app. Other links open in a new browser tab. A link to a file the app does not show opens that file on GitHub.
 - On a phone, the tree and the document are separate screens. On a wide screen they sit side by side.
@@ -234,7 +235,7 @@ If the connection drops before the answer to an action arrives, the action may h
 ### 4.8 Folders
 
 - **New folder** creates a folder inside the current one. Git cannot store an empty folder, so the app adds a hidden file, `.gitkeep`.
-- **Rename folder** renames it with everything inside. If it holds files the app does not show, the app says how many before the person confirms. Links are updated (section 4.9).
+- **Rename folder** renames it with everything inside. If it holds files the app does not show, the app says how many before the person confirms, and warns that other things can depend on the folder's name, such as a website or a program. Links are updated (section 4.9).
 - **Delete folder** works only when the folder is empty. If it holds files the app does not show, the app says so and does not delete it.
 
 **New folder** is at the top of the tree. The **⋯** button next to a folder offers all three. Renaming a folder is not available while the person has unpublished changes, on that device, to a document inside it. If someone else is editing a document inside it, the app says who and which document before the person confirms.
@@ -298,6 +299,7 @@ Browser                               Service                      GitHub
 - `marked` and DOMPurify render documents. Mermaid draws diagrams in the browser, and loads only when a document has one. Its license (MIT) and the notices for the code it includes are shipped with the app.
 - A web app manifest and icons let people add the web app to a phone's home screen or a computer. This is not the desktop app (section 9). There is no service worker, so the browser keeps no documents for offline use. The only text it keeps is the person's own unpublished text (section 4.3).
 - The user guide is a page of its own, `/guide`. It can be read without signing in and is linked from the sign-in screen, the repository list and every repository. It opens in a new tab, so text being edited stays open.
+- The privacy policy is also a page of its own, `/privacy`. It can be read without signing in and is linked from the sign-in screen and the repository list. It says what is stored, for how long and how to remove it. It changes together with what the service stores.
 
 ### 5.2 Service
 
@@ -369,7 +371,7 @@ Requests:
 - The service checks every path. No part of a path may be empty or start with a dot. This also refuses `..`, which means "the folder above". Two dots inside a name, as in `notes..md`, are allowed. It must end in one of the markdown endings in section 2. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it. The documents whose links change with a move get the same check, each one.
 - The app writes only to the default branch, and to temporary branches named `wordwell/<random>` for pull requests, which it deletes once merged or refused. It never forces a change.
 - Who is editing is shown only to people who can open that repository. The service checks this with GitHub each time.
-- Requests are rate limited.
+- Requests are rate limited: by network address, before a session is looked up, and then by session.
 
 Browser:
 
@@ -392,7 +394,7 @@ Operations:
 - **Browsers.** Current Safari on iOS, Chrome on Android, and Chrome, Safari, Firefox and Edge on computers.
 - **Accessibility.** Every action works by keyboard, controls have labels, and contrast meets WCAG AA.
 - **Large repositories.** A repository with 2,000 documents loads and filters without a visible delay.
-- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. One end-to-end test runs the main actions against a test repository.
+- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. Before version 1.0.0, and before a release that changes saving, moving or sign-in, the main actions are tried by hand on the live site, on a phone and a computer. This uses two test repositories: one that saves directly and one that requires a pull request.
 
 ## 8. Problems and messages
 
@@ -435,14 +437,15 @@ Operations:
 
 The web app comes first. Installed apps are planned after it, and should share its screens and behavior.
 
-- The desktop app, version 0.1.3, stays in this repo and can still be downloaded. It gets no new features until the web app is in use. It works differently: for example, it publishes with pull requests.
+- The desktop app, version 0.1.3, stays in this repo. Its installers cannot be downloaded until it is brought up to date (#16). It gets no new features until the web app is in use. It works differently: for example, it publishes with pull requests.
 - Nobody relies on the desktop app until it is brought up to date (#16). Until then, keeping it working is not a concern for web app work.
 - The desktop app has its own GitHub App. A repository needs the new GitHub App, `wordwell-page`, to be used in the web app.
 - The screens are built so that an installed app can reuse them.
 
 ## 10. Before version 1.0.0
 
-- Usage limits suited to public use, a privacy notice and a support contact are in place.
+- Usage limits suited to public use are in place.
+- The privacy policy is published. Email to the address in it, and to the support contact, arrives. The support contact, `support@wordwell.page`, is on the sign-in screen, in the repository list and in the guide.
 - Full testing is complete and the release is approved.
 
 ## 11. Build order
@@ -460,7 +463,7 @@ Done:
 
 To complete version 1.0.0, in this order:
 
-1. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+1. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and manual test
 2. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
