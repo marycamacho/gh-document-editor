@@ -41,6 +41,17 @@ The person's changes are safe in Wordwell on their device.`);
     expect(message).not.toMatch(/GitHub said/);
   });
 
+  it("names an action, and does not speak of text on a device", () => {
+    const about = { action: "Rename guide.md", path: "docs/guide.md" };
+    const message = messageForOwner("team/handbook", about, TIME, {
+      cause: "archived",
+      ownerIs: null,
+      reason: "",
+    });
+    expect(message).toContain("Action: Rename guide.md\nPath: docs/guide.md\nTime: ");
+    expect(message).not.toContain("on their device");
+  });
+
   it("names who to contact", () => {
     const refused = { cause: "rules", reason: "" } as const;
     expect(whoToContact("ana/notes", { ...refused, ownerIs: "person" })).toMatch(/Contact ana, who/);

@@ -48,23 +48,3 @@
     {/if}
   </div>
 </dialog>
-
-<style>
-  dialog {
-    box-sizing: border-box;
-    width: min(28rem, calc(100vw - 2rem));
-    padding: 1.25rem;
-    border: 0;
-    border-radius: 12px;
-    color: inherit;
-  }
-
-  dialog::backdrop {
-    background: rgb(15 23 42 / 0.5);
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 1.125rem;
-  }
-</style>

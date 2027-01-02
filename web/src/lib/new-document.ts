@@ -6,12 +6,23 @@ import { isDocumentPath } from "../../../shared/paths";
 export const fileNameFor = titleToFilename;
 
 // Windows cannot store a file with one of these in its name.
-const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]/u;
+export const NOT_IN_NAMES = /[\\/:*?"<>|\p{Cc}]/u;
 
-/** What is wrong with the name, or null if it can be used. `taken`: paths already in use. */
-export function nameProblem(name: string, folder: string, taken: string[]): string | null {
+/**
+ * What is wrong with the name, or null if it can be used. `taken`: paths already
+ * in use. `ending`: one a renamed document has already, and can keep.
+ */
+export function nameProblem(
+  name: string,
+  folder: string,
+  taken: string[],
+  ending = ".md",
+): string | null {
   if (!name) return "Give the document a file name.";
-  if (!name.endsWith(".md") || name === ".md") return "The file name must end in .md";
+  const endings = [...new Set([".md", ending])];
+  if (!endings.some((e) => name.endsWith(e) && name !== e)) {
+    return `The file name must end in ${endings.join(" or ")}`;
+  }
   if (NOT_IN_NAMES.test(name)) {
     return 'The file name cannot contain any of these: \\ / : * ? " < > |';
   }

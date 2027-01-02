@@ -2,6 +2,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { EditorView, ProblemCode, TreeAnswer } from "../../../shared/api";
+  import { folderOf, nameOf } from "../../../shared/paths";
   import { buildTree, filterPaths, folderPaths } from "../../../src/lib/tree";
   import * as api from "../lib/api";
   import type { Draft, Drafts, Published } from "../lib/drafts";
@@ -9,6 +10,7 @@
   import { rememberRepository } from "../lib/last-repository";
   import { endNotice, orElse } from "../lib/notice";
   import { claim, type Release } from "../lib/one-tab";
+  import { type Action, type Organized, pathAfter, treeAfter } from "../lib/organize";
   import { beingEdited, whoSince } from "../lib/people";
   import { REPOSITORY_LIST, routeTo } from "../lib/route";
   import { decodeText, type DocumentText, encodeText, versionOf } from "../lib/text";
@@ -18,6 +20,7 @@
   import DocumentView from "./DocumentView.svelte";
   import LeaveDialog from "./LeaveDialog.svelte";
   import NewDocument from "./NewDocument.svelte";
+  import Organize from "./Organize.svelte";
   import UnsavedChanges from "./UnsavedChanges.svelte";
 
   let {
@@ -96,6 +99,14 @@
   let opening = $state(false);
   /** Why an edit could not start, or that a publish worked. */
   let news = $state("");
+  /** `news` for the address the person is being taken to. */
+  let newsThere = "";
+  /** The document or folder that the person is renaming, moving or deleting, or a new folder. */
+  let organizing = $state.raw<{ path: string; isFolder: boolean; start: Action | null } | null>(null);
+  /** The document on the screen, as it was fetched. */
+  let shown: { path: string; content: Uint8Array } | null = null;
+  /** Goes up to fetch the document on the screen again. */
+  let fetched = $state(0);
   /** What was just published. GitHub can take a moment to give it back. */
   let published = $state.raw<{ path: string; content: Uint8Array } | null>(null);
 
@@ -145,6 +156,7 @@
   }
 
   const canEdit = $derived(tree?.repository.access === "write");
+  const busy = $derived(opening || editing !== null || naming !== null);
   /** With the documents that are only on this device. */
   const documents = $derived([
     ...new Set([...(tree?.documents ?? []), ...here.filter((d) => !d.base).map((d) => d.path)]),
@@ -374,6 +386,53 @@
     if (!editing) news = "Saved. Everyone who can open this repository can read it.";
   }
 
+  /** What an action did, for the person. */
+  function saying({ from, to, isFolder }: Organized): string {
+    if (to === null) return `${from} was deleted.`;
+    if (from === null) return `The folder ${to} was created.`;
+    const what = isFolder ? "The folder" : "The document";
+    return folderOf(from) === folderOf(to)
+      ? `${what} is now named ${nameOf(to)}.`
+      : `${what} is now in ${folderOf(to) || "the top level"}.`;
+  }
+
+  /**
+   * Shows the repository after an action, without waiting for GitHub to give it.
+   * `version`: of a document that was moved.
+   */
+  async function organized(done: Organized, before: TreeAnswer, version: string | null) {
+    const { from, to, isFolder } = done;
+    organizing = null;
+    if (!current) return;
+    tree = treeAfter(before, done);
+    news = saying(done);
+    if (isFolder && to !== null) {
+      if (from !== null) for (const folder of [...openFolders]) openFolders.add(pathAfter(folder, from, to));
+      openFoldersAbove(to);
+    }
+
+    const at = path;
+    if (!at || from === null) return;
+    const next = to === null ? null : pathAfter(at, from, to);
+    if (to === null ? at !== from : next === at) return;
+    const seen = shown?.path === at ? shown.content : null;
+    // GitHub can take a moment to give the document at its new address. Not if
+    // it was someone else's newer version that moved.
+    const same = seen && (version === null || (await versionOf(seen)) === version);
+    if (!current || path !== at) return;
+    if (next && same) published = { path: next, content: seen };
+    newsThere = news;
+    // The old address leads nowhere now, so Back does not go there.
+    location.replace(routeTo(repository, next ?? ""));
+  }
+
+  /** What is on the screen is not how the repository is now. */
+  function lookAgain() {
+    published = null;
+    fetched++;
+    void loadTree({ quietly: true });
+  }
+
   function closed(neverPublished: boolean) {
     editing = null;
     if (neverPublished) location.hash = routeTo(repository);
@@ -388,7 +447,9 @@
       naming = null;
       leavingName = null;
       warning = null;
-      news = "";
+      organizing = null;
+      news = newsThere;
+      newsThere = "";
     });
   });
 
@@ -426,12 +487,13 @@
     };
   });
 
+  function openFoldersAbove(item: string) {
+    for (let folder = folderOf(item); folder; folder = folderOf(folder)) openFolders.add(folder);
+  }
   // Show where the open document is in the tree.
   $effect(() => {
-    const parts = path?.split("/") ?? [];
-    untrack(() => {
-      for (let i = 1; i < parts.length; i++) openFolders.add(parts.slice(0, i).join("/"));
-    });
+    const at = path ?? "";
+    untrack(() => openFoldersAbove(at));
   });
 
   // On a phone the tree and the document share the page's scroll position. Keep
@@ -487,12 +549,17 @@
   <div class="panes" class:reading={path !== null || naming !== null}>
     <nav aria-label="Documents">
       {#if canEdit}
-        <button
-          class="button"
-          type="button"
-          disabled={opening || editing !== null || naming !== null}
-          onclick={startNew}>New document</button
-        >
+        <div class="new">
+          <button class="button" type="button" disabled={busy} onclick={startNew}>New document</button>
+          <button
+            class="button secondary"
+            type="button"
+            disabled={busy}
+            onclick={() => {
+              organizing = { path: folderOf(path ?? ""), isFolder: true, start: "create-folder" };
+            }}>New folder</button
+          >
+        </div>
       {/if}
       {#if news && !path}<p class="notice" role="alert">{news}</p>{/if}
       <label>
@@ -505,7 +572,8 @@
           {filtering ? "No documents match." : "This repository has no documents yet."}
         {/if}
       </p>
-      <DocumentTree {nodes} {repository} {path} {openFolders} {filtering} {unpublished} beingEdited={editedByOthers} />
+      <DocumentTree {nodes} {repository} {path} {openFolders} {filtering} {unpublished} beingEdited={editedByOthers} {busy}
+        onmenu={canEdit ? (folder) => (organizing = { path: folder, isFolder: true, start: null }) : null} />
     </nav>
     <main>
       {#if naming}
@@ -531,21 +599,25 @@
       {:else if path}
         {#if news}<p class="notice" role="alert">{news}</p>{/if}
         <a class="all-documents" href={routeTo(repository)}>All documents</a>
-        <DocumentView
-          {repository}
-          {path}
-          {anchor}
-          content={published?.path === path ? published.content : null}
-          draft={here.find((d) => d.path === path) ?? null}
-          beingEdited={editedByOthers.get(path) ?? ""}
-          {drafts}
-          ondeleted={closed}
-          {canEdit}
-          {opening}
-          {handled}
-          onedit={() => edit()}
-          onmissing={() => loadTree({ quietly: true })}
-        />
+        {#key fetched}
+          <DocumentView
+            {repository}
+            {path}
+            {anchor}
+            content={published?.path === path ? published.content : null}
+            draft={here.find((d) => d.path === path) ?? null}
+            beingEdited={editedByOthers.get(path) ?? ""}
+            {drafts}
+            ondeleted={closed}
+            {canEdit}
+            {opening}
+            {handled}
+            onedit={() => edit()}
+            onmenu={() => (organizing = { path, isFolder: false, start: null })}
+            onshown={(content) => (shown = { path, content })}
+            onmissing={() => loadTree({ quietly: true })}
+          />
+        {/key}
       {:else}
         <p class="empty">Pick a document to read it.</p>
       {/if}
@@ -569,6 +641,28 @@
       you will be asked what to keep.
     </p>
   </ConfirmDialog>
+{/if}
+
+{#if organizing && tree}
+  {#key organizing}
+    <Organize
+      {repository}
+      {...organizing}
+      {tree}
+      {folders}
+      unsaved={unpublished}
+      version={() => versionOf(shown!.content)}
+      {handled}
+      onreadonly={() => {
+        organizing = null;
+        news = NO_LONGER_WRITABLE;
+        void loadTree({ quietly: true });
+      }}
+      onstale={lookAgain}
+      ondone={organized}
+      onclose={() => (organizing = null)}
+    />
+  {/key}
 {/if}
 
 {#if leavingName}
@@ -613,7 +707,10 @@
     padding: 1rem;
   }
 
-  nav > .button {
+  .new {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
     margin-bottom: 1rem;
   }
 

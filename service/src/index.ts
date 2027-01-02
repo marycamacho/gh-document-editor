@@ -1,5 +1,6 @@
 import { documentRoutes } from "./documents";
 import { editingRoutes } from "./editing";
+import { organizeRoutes } from "./organize";
 import { publishRoutes } from "./publish";
 import { repositoryRoutes } from "./repositories";
 import { handleRequest, type Route } from "./router";
@@ -15,6 +16,7 @@ const routes: readonly Route[] = [
   ...documentRoutes,
   ...editingRoutes,
   ...publishRoutes,
+  ...organizeRoutes,
 ];
 
 export default {

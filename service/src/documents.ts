@@ -1,6 +1,6 @@
 /** Listing a repository's documents and reading one (spec sections 3.4, 4.2, 4.5 and 5.4). */
 import type { ChangeAnswer, TreeAnswer } from "../../shared/api";
-import { isDocumentPath, markedFolder, VERSION } from "../../shared/paths";
+import { folderOf, isDocumentPath, markedFolder, VERSION } from "../../shared/paths";
 import { problem } from "./http";
 import {
   apiProblemResponse,
@@ -22,6 +22,24 @@ interface GitHubTree {
   tree: { path: string; mode: string; type: string }[];
 }
 
+/**
+ * Counts the files the app does not show in each folder that it does show. One in
+ * a folder that is not shown counts for the closest folder above it that is.
+ */
+function countOtherFiles(hidden: string[], { documents, folders }: TreeAnswer) {
+  const shown = new Set<string>([""]);
+  for (const path of [...documents.map(folderOf), ...folders]) {
+    for (let folder = path; !shown.has(folder); folder = folderOf(folder)) shown.add(folder);
+  }
+  const counts = new Map<string, number>();
+  for (const path of hidden) {
+    let folder = folderOf(path);
+    while (!shown.has(folder)) folder = folderOf(folder);
+    if (folder) counts.set(folder, (counts.get(folder) ?? 0) + 1);
+  }
+  return Object.fromEntries(counts);
+}
+
 async function listDocuments(context: RepositoryContext): Promise<Response> {
   const { github, repository } = context;
   const result = await github.get<GitHubTree>(
@@ -31,6 +49,7 @@ async function listDocuments(context: RepositoryContext): Promise<Response> {
     repository: view(repository),
     documents: [],
     folders: [],
+    otherFiles: {},
     complete: true,
   };
   if (!result.ok) {
@@ -39,14 +58,16 @@ async function listDocuments(context: RepositoryContext): Promise<Response> {
     if (result.reason !== "gone") return apiProblemResponse(result.reason, context);
     return (await problemWithRepository(context)) ?? problem("github_unavailable");
   }
+  const hidden: string[] = [];
   for (const { path, mode, type } of result.value.tree) {
-    if (type !== "blob" || mode === SYMBOLIC_LINK) continue;
-    if (isDocumentPath(path)) answer.documents.push(path);
-    else {
-      const folder = markedFolder(path);
-      if (folder) answer.folders.push(folder);
-    }
+    if (type === "tree") continue;
+    const isFile = type === "blob" && mode !== SYMBOLIC_LINK;
+    const folder = isFile ? markedFolder(path) : null;
+    if (folder) answer.folders.push(folder);
+    else if (isFile && isDocumentPath(path)) answer.documents.push(path);
+    else hidden.push(path);
   }
+  answer.otherFiles = countOtherFiles(hidden, answer);
   answer.complete = !result.value.truncated;
   return Response.json(answer);
 }

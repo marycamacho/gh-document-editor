@@ -50,6 +50,11 @@ export interface TreeAnswer {
   documents: string[];
   /** Folders made with the app. They can be empty, so no document path shows them. */
   folders: string[];
+  /**
+   * How many files the app does not show are in a folder, by the closest folder
+   * that it does show. Folders with none are left out.
+   */
+  otherFiles: Record<string, number>;
   /** False when the repository is too large for GitHub to list in full. */
   complete: boolean;
 }
@@ -90,9 +95,9 @@ export interface ChangeAnswer {
   at: string | null;
 }
 
-/** PUT /api/document */
+/** PUT /api/document and POST /api/document/move */
 export interface PublishAnswer {
-  /** Git's identifier for the document's new content. */
+  /** Git's identifier for the document's content as it is now published. */
   version: string;
 }
 
@@ -125,7 +130,11 @@ export type ProblemCode =
   | "text_not_readable"
   | "document_changed"
   | "document_moved"
+  | "document_changed_not_deleted"
   | "name_taken"
+  | "folder_name_taken"
+  | "folder_not_found"
+  | "folder_not_empty"
   | "publish_refused"
   | "unexpected";
 

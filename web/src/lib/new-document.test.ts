@@ -26,6 +26,12 @@ describe("the name of a new document", () => {
     expect(nameProblem(name, "docs", taken)).toMatch(expected);
   });
 
+  it("can keep the ending that a renamed document has", () => {
+    expect(nameProblem("new.markdown", "", taken, ".markdown")).toBeNull();
+    expect(nameProblem("new.md", "", taken, ".markdown")).toBeNull();
+    expect(nameProblem("new.txt", "", taken, ".markdown")).toMatch(/must end in .md or .markdown/);
+  });
+
   it("can be the same as one in another folder", () => {
     expect(nameProblem("guide.md", "", taken)).toBeNull();
   });

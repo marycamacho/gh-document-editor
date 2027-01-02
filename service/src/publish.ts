@@ -1,9 +1,9 @@
 /**
- * Publishing a document (spec sections 3.3, 4.3, 4.6 and 5.4). One publish adds
- * one change to the default branch, never by force, or adds nothing at all.
+ * Publishing a change (spec sections 3.3, 4.3, 4.6 to 4.8 and 5.4). It adds one
+ * commit to the default branch, never by force, or adds nothing at all.
  */
 import type { ProblemCode, PublishAnswer, Refusal } from "../../shared/api";
-import { isDocumentPath, VERSION } from "../../shared/paths";
+import { folderOf, isDocumentPath, nameOf, VERSION } from "../../shared/paths";
 import { randomId } from "./crypto";
 import type { ApiFailure, ApiResult } from "./github-api";
 import { endNotice } from "./editing";
@@ -24,24 +24,44 @@ const ATTEMPTS = 4;
 const MERGE_TRIES = 3;
 const MERGE_WAIT_MS = 1000;
 
-interface Edit {
-  path: string;
-  folder: string;
+/** A file or folder in a folder, as GitHub describes it. */
+export interface Entry {
   name: string;
-  text: string;
-  /** Git's identifier for the content the person started from. Null for a new document. */
-  base: string | null;
-  /** The same for the content to publish. */
-  version: string;
+  oid: string;
+  type: string;
+  mode: number;
+}
+
+/** A file to add, replace or, with a null `sha`, delete. */
+export type FileChange = { path: string; mode: string; type: "blob" } & (
+  | { content: string }
+  | { sha: string | null }
+);
+
+/** `done`: the repository is already like this, so there is nothing to publish. */
+export type Plan = "done" | ProblemCode | { files: FileChange[] } | { folder: string; entries: Entry[] };
+
+export interface Change {
   message: string;
+  /** The folders that `plan` has to see. */
+  look: { folder: string; other?: string };
+  /**
+   * What to change in the repository as it is now. Asked again when someone else
+   * publishes in between. `entries` replaces everything that is in `folder`.
+   */
+  plan: (snapshot: Snapshot) => Plan;
+  /** In a repository with nothing in it: the first file, or why there cannot be one. */
+  first: ProblemCode | { path: string; text: string };
 }
 
 /** The default branch as it is now. */
-interface Snapshot {
+export interface Snapshot {
   head: string;
   tree: string;
-  /** What is in the document's folder. Empty if there is no such folder. */
-  entries: { name: string; oid: string; type: string; mode: number }[];
+  /** What is in the folder. Null if there is no such folder. */
+  entries: Entry[] | null;
+  /** The same for the other folder, or for the same one if there is no other. */
+  otherEntries: Entry[] | null;
   /** The merge methods the repository's settings allow. */
   mergeMethods: MergeMethod[];
 }
@@ -49,7 +69,7 @@ interface Snapshot {
 /** `again`: the branch changed in between, so nothing was published. */
 type Outcome = "published" | "again" | ApiFailure;
 
-const SNAPSHOT_QUERY = `query($owner: String!, $name: String!, $ref: String!, $folder: String!) {
+const SNAPSHOT_QUERY = `query($owner: String!, $name: String!, $ref: String!, $folder: String!, $other: String!) {
   repository(owner: $owner, name: $name) {
     squashMergeAllowed
     rebaseMergeAllowed
@@ -58,13 +78,16 @@ const SNAPSHOT_QUERY = `query($owner: String!, $name: String!, $ref: String!, $f
     folder: object(expression: $folder) {
       ... on Tree { entries { name oid type mode } }
     }
+    other: object(expression: $other) {
+      ... on Tree { entries { name oid type mode } }
+    }
   }
 }`;
 
 /** Null when the branch does not exist, as in a repository with nothing in it yet. */
 async function takeSnapshot(
   { github, repository }: RepositoryContext,
-  folder: string,
+  { folder, other = folder }: Change["look"],
 ): Promise<ApiResult<Snapshot | null>> {
   const ref = `refs/heads/${repository.defaultBranch}`;
   const result = await github.graphql<{
@@ -73,13 +96,15 @@ async function takeSnapshot(
       rebaseMergeAllowed: boolean;
       mergeCommitAllowed: boolean;
       ref: { target: { oid: string; tree: { oid: string } } } | null;
-      folder: { entries?: Snapshot["entries"] } | null;
+      folder: { entries?: Entry[] } | null;
+      other: { entries?: Entry[] } | null;
     } | null;
   }>(SNAPSHOT_QUERY, {
     owner: repository.owner,
     name: repository.name,
     ref,
     folder: `${ref}:${folder}`,
+    other: `${ref}:${other}`,
   });
   if (!result.ok) return result;
   const found = result.value.repository;
@@ -92,7 +117,13 @@ async function takeSnapshot(
   const { oid: head, tree } = found.ref.target;
   return {
     ok: true,
-    value: { head, tree: tree.oid, entries: found.folder?.entries ?? [], mergeMethods },
+    value: {
+      head,
+      tree: tree.oid,
+      entries: found.folder?.entries ?? null,
+      otherEntries: found.other?.entries ?? null,
+      mergeMethods,
+    },
   };
 }
 
@@ -107,53 +138,64 @@ async function gitVersion(content: Uint8Array): Promise<string> {
 }
 
 /** macOS and Windows treat names that differ only in capital letters as one file. */
-const sameName = (a: string, b: string) =>
+export const sameName = (a: string, b: string) =>
   a.normalize("NFC").toLowerCase() === b.normalize("NFC").toLowerCase();
 
 const SYMBOLIC_LINK = 0o120000;
 const EXECUTABLE = 0o100755;
 
-/**
- * Whether the edit can go on top of `snapshot`. `done` means the document is
- * already exactly this, for example when an earlier try worked but its answer
- * never arrived. Publishing it again would add a second change.
- */
-function compare(edit: Edit, { entries }: Snapshot): "done" | "ready" | ProblemCode {
-  const current = entries.find((e) => e.name === edit.name);
-  if (current?.type === "blob" && current.oid === edit.version) return "done";
-  if (edit.base === null) {
-    return entries.some((e) => sameName(e.name, edit.name)) ? "name_taken" : "ready";
-  }
-  if (current?.type !== "blob" || current.mode === SYMBOLIC_LINK) return "document_moved";
-  return current.oid === edit.base ? "ready" : "document_changed";
+export const fileMode = ({ mode }: Entry) => (mode === EXECUTABLE ? "100755" : "100644");
+/** The file with exactly this name. A symbolic link is not one. */
+export const findFile = (entries: Entry[] | null, name: string) =>
+  entries?.find((e) => e.name === name && e.type === "blob" && e.mode !== SYMBOLIC_LINK);
+
+/** Git has more ways to write a file's permissions than GitHub accepts in a new folder. */
+function modeOf(entry: Entry): string {
+  const isFile = entry.type === "blob" && entry.mode !== SYMBOLIC_LINK;
+  return isFile ? fileMode(entry) : entry.mode.toString(8).padStart(6, "0");
 }
 
-/** Saves the document as a new commit that no branch has yet. */
-async function makeCommit(
+/** The identifier of the repository's files with the change made. */
+async function makeTree(
   { github, repository }: RepositoryContext,
-  edit: Edit,
-  { head, tree, entries }: Snapshot,
+  plan: Exclude<Plan, string>,
+  snapshot: Snapshot,
 ): Promise<ApiResult<string>> {
-  const git = `${repositoryPath(repository)}/git`;
-  const executable = entries.find((e) => e.name === edit.name)?.mode === EXECUTABLE;
-  const newTree = await github.change<{ sha: string }>("POST", `${git}/trees`, {
-    base_tree: tree,
-    tree: [
-      { path: edit.path, mode: executable ? "100755" : "100644", type: "blob", content: edit.text },
-    ],
+  const create = async (body: unknown): Promise<ApiResult<string>> => {
+    const path = `${repositoryPath(repository)}/git/trees`;
+    const made = await github.change<{ sha: string }>("POST", path, body);
+    return made.ok ? { ok: true, value: made.value.sha } : made;
+  };
+  if ("files" in plan) return create({ base_tree: snapshot.tree, tree: plan.files });
+  const folder = await create({
+    tree: plan.entries.map((e) => ({ path: e.name, mode: modeOf(e), type: e.type, sha: e.oid })),
   });
-  if (!newTree.ok) return newTree;
-  const commit = await github.change<{ sha: string }>("POST", `${git}/commits`, {
-    message: edit.message,
-    tree: newTree.value.sha,
-    parents: [head],
-  });
+  if (!folder.ok || !plan.folder) return folder;
+  const entry = { path: plan.folder, mode: "040000", type: "tree", sha: folder.value };
+  return create({ base_tree: snapshot.tree, tree: [entry] });
+}
+
+/** Saves the change as a new commit that no branch has yet. */
+async function makeCommit(
+  context: RepositoryContext,
+  { message }: Change,
+  plan: Exclude<Plan, string>,
+  snapshot: Snapshot,
+): Promise<ApiResult<string>> {
+  const tree = await makeTree(context, plan, snapshot);
+  if (!tree.ok) return tree;
+  const { github, repository } = context;
+  const commit = await github.change<{ sha: string }>(
+    "POST",
+    `${repositoryPath(repository)}/git/commits`,
+    { message, tree: tree.value, parents: [snapshot.head] },
+  );
   return commit.ok ? { ok: true, value: commit.value.sha } : commit;
 }
 
 /** Whether the branch is no longer at `head`. */
-async function hasMoved(context: RepositoryContext, edit: Edit, head: string) {
-  const now = await takeSnapshot(context, edit.folder);
+async function hasMoved(context: RepositoryContext, change: Change, head: string) {
+  const now = await takeSnapshot(context, change.look);
   return now.ok ? { ok: true as const, value: now.value?.head !== head } : now;
 }
 
@@ -163,7 +205,7 @@ const isRefusal = ({ reason }: ApiFailure) =>
 
 async function publishDirectly(
   context: RepositoryContext,
-  edit: Edit,
+  change: Change,
   { head }: Snapshot,
   commit: string,
 ): Promise<Outcome> {
@@ -177,7 +219,7 @@ async function publishDirectly(
   if (moved.ok) return "published";
   if (!isRefusal(moved)) return moved;
   // GitHub refuses both a branch that has changed and one whose rules say no.
-  const changed = await hasMoved(context, edit, head);
+  const changed = await hasMoved(context, change, head);
   if (!changed.ok) return changed;
   return changed.value ? "again" : moved;
 }
@@ -185,7 +227,7 @@ async function publishDirectly(
 /** Merges the pull request, if the branch is still where it was. */
 async function merge(
   context: RepositoryContext,
-  edit: Edit,
+  change: Change,
   { head }: Snapshot,
   pull: string,
   commit: string,
@@ -197,13 +239,13 @@ async function merge(
     // GitHub can need a moment before a new pull request can be merged.
     if (i > 0) await new Promise((resolve) => setTimeout(resolve, MERGE_WAIT_MS));
     // GitHub would combine the two if the branch has changed. Nobody has seen that text.
-    const changed = await hasMoved(context, edit, head);
+    const changed = await hasMoved(context, change, head);
     if (!changed.ok) return changed;
     if (changed.value) return "again";
     const merged = await github.change("PUT", `${pull}/merge`, {
       sha: commit,
       merge_method: method,
-      ...(method === "rebase" ? {} : { commit_title: edit.message, commit_message: "" }),
+      ...(method === "rebase" ? {} : { commit_title: change.message, commit_message: "" }),
     });
     if (merged.ok) return "published";
     last = merged;
@@ -216,10 +258,24 @@ async function merge(
   return last!;
 }
 
+/** GitHub refuses a pull request with a longer title. */
+const MAX_TITLE = 256;
+
+/** The commit message, cut off if it is too long for a title, but never inside a character. */
+function titleFrom(message: string): string {
+  if (message.length <= MAX_TITLE) return message;
+  let title = "";
+  for (const { segment } of new Intl.Segmenter("en").segment(message)) {
+    if (title.length + segment.length >= MAX_TITLE) break;
+    title += segment;
+  }
+  return `${title}…`;
+}
+
 /** Opens a pull request, merges it at once, and leaves no branch behind either way. */
 async function publishThroughPullRequest(
   context: RepositoryContext,
-  edit: Edit,
+  change: Change,
   snapshot: Snapshot,
   commit: string,
   allowedByRules: MergeMethod[],
@@ -245,13 +301,13 @@ async function publishThroughPullRequest(
     outcome = created;
   } else {
     const opened = await github.change<{ number: number }>("POST", `${repo}/pulls`, {
-      title: edit.message,
+      title: titleFrom(change.message),
       head: branch,
       base: repository.defaultBranch,
     });
     if (opened.ok) {
       pull = `${repo}/pulls/${opened.value.number}`;
-      outcome = await merge(context, edit, snapshot, pull, commit, method);
+      outcome = await merge(context, change, snapshot, pull, commit, method);
     } else outcome = opened;
   }
   if (pull && outcome !== "published") await github.change("PATCH", pull, { state: "closed" });
@@ -263,49 +319,24 @@ async function publishThroughPullRequest(
   return outcome;
 }
 
-/** The first document in a repository with nothing in it. There is no branch to add to yet. */
+/** The first file in a repository with nothing in it. There is no branch to add to yet. */
 async function publishFirst(
   { github, repository }: RepositoryContext,
-  edit: Edit,
+  message: string,
+  file: { path: string; text: string },
 ): Promise<Outcome> {
-  const path = edit.path.split("/").map(encodeURIComponent).join("/");
-  const bytes = new TextEncoder().encode(edit.text);
+  const path = file.path.split("/").map(encodeURIComponent).join("/");
+  const bytes = new TextEncoder().encode(file.text);
   let binary = "";
   for (let i = 0; i < bytes.length; i += 8192) {
     binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
   }
   const made = await github.change("PUT", `${repositoryPath(repository)}/contents/${path}`, {
-    message: edit.message,
+    message,
     content: btoa(binary),
     branch: repository.defaultBranch,
   });
   return made.ok ? "published" : made;
-}
-
-/** What the web app sent, or the problem with it. */
-async function readEdit({ request, url }: RepositoryContext): Promise<Edit | ProblemCode> {
-  const path = url.searchParams.get("path") ?? "";
-  if (!isDocumentPath(path)) return "path_not_allowed";
-  const base = url.searchParams.get("base");
-  if (base !== null && !VERSION.test(base)) return "text_not_readable";
-  const content = new Uint8Array(await request.arrayBuffer());
-  let text: string;
-  try {
-    // Keeps the invisible mark some files start with, so the file stays the same.
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-  } catch {
-    return "text_not_readable";
-  }
-  const slash = path.lastIndexOf("/");
-  return {
-    path,
-    folder: path.slice(0, Math.max(slash, 0)),
-    name: path.slice(slash + 1),
-    text,
-    base,
-    version: await gitVersion(content),
-    message: `Docs: ${base === null ? "create" : "update"} ${path}`,
-  };
 }
 
 /** A GitHub problem that may pass, as an answer. */
@@ -319,7 +350,7 @@ function troubleWith(failure: ApiFailure, context: RepositoryContext) {
 const MAX_REASON = 300;
 
 /** What one attempt can cost at most, in requests to GitHub, with its cleaning up and checks. */
-const ATTEMPT_COST = 18;
+const ATTEMPT_COST = 19;
 
 function refused(refusal: Omit<Refusal, "reason">, reason = ""): Response {
   log("publish_refused");
@@ -329,14 +360,11 @@ function refused(refusal: Omit<Refusal, "reason">, reason = ""): Response {
   });
 }
 
-async function publish(context: RepositoryContext): Promise<Response> {
-  const edit = await readEdit(context);
-  if (typeof edit === "string") return problem(edit);
-  const done = async () => {
-    await endNotice(context, edit.path);
-    return Response.json({ version: edit.version } satisfies PublishAnswer);
-  };
-
+/** Publishes `change`. Null means it worked. */
+export async function publishChange(
+  context: RepositoryContext,
+  change: Change,
+): Promise<Response | null> {
   let way: Publishing = context.repository.publishing ?? "direct";
   let mergeMethods = context.repository.mergeMethods ?? ["squash", "rebase", "merge"];
   let checked = false;
@@ -352,21 +380,21 @@ async function publish(context: RepositoryContext): Promise<Response> {
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     if (context.github.remaining < ATTEMPT_COST) break;
-    const snapshot = await takeSnapshot(context, edit.folder);
+    const snapshot = await takeSnapshot(context, change.look);
     let outcome: Outcome;
     if (!snapshot.ok) outcome = snapshot;
     else if (snapshot.value) {
-      const state = compare(edit, snapshot.value);
-      if (state === "done") return done();
-      if (state !== "ready") return problem(state);
-      const commit = await makeCommit(context, edit, snapshot.value);
+      const plan = change.plan(snapshot.value);
+      if (plan === "done") return null;
+      if (typeof plan === "string") return problem(plan);
+      const commit = await makeCommit(context, change, plan, snapshot.value);
       if (!commit.ok) outcome = commit;
       else if (way === "direct") {
-        outcome = await publishDirectly(context, edit, snapshot.value, commit.value);
+        outcome = await publishDirectly(context, change, snapshot.value, commit.value);
       } else {
         outcome = await publishThroughPullRequest(
           context,
-          edit,
+          change,
           snapshot.value,
           commit.value,
           mergeMethods,
@@ -376,11 +404,11 @@ async function publish(context: RepositoryContext): Promise<Response> {
       // No such branch. It was renamed, or the repository is empty.
       const other = await problemWithRepository(context);
       if (other) return other;
-      if (edit.base !== null) return problem("document_moved");
-      outcome = await publishFirst(context, edit);
+      if (typeof change.first === "string") return problem(change.first);
+      outcome = await publishFirst(context, change.message, change.first);
     }
 
-    if (outcome === "published") return done();
+    if (outcome === "published") return null;
     if (outcome === "again") continue;
     if (!isRefusal(outcome)) return troubleWith(outcome, context);
 
@@ -401,14 +429,62 @@ async function publish(context: RepositoryContext): Promise<Response> {
   return problem("github_unavailable");
 }
 
+/**
+ * `done` means the document is already exactly this, for example when an earlier
+ * try worked but its answer never arrived. Publishing it again would add a
+ * second change.
+ */
+function planSave(
+  { path, text, base, version }: { path: string; text: string; base: string | null; version: string },
+  { entries }: Snapshot,
+): Plan {
+  const name = nameOf(path);
+  const current = entries?.find((e) => e.name === name);
+  if (current?.type === "blob" && current.oid === version) return "done";
+  if (base === null) {
+    if (entries?.some((e) => sameName(e.name, name))) return "name_taken";
+  } else {
+    const file = findFile(entries, name);
+    if (!file) return "document_moved";
+    if (file.oid !== base) return "document_changed";
+  }
+  return { files: [{ path, mode: current ? fileMode(current) : "100644", type: "blob", content: text }] };
+}
+
+async function saveDocument(context: RepositoryContext): Promise<Response> {
+  const { request, url } = context;
+  const path = url.searchParams.get("path") ?? "";
+  if (!isDocumentPath(path)) return problem("path_not_allowed");
+  const base = url.searchParams.get("base");
+  if (base !== null && !VERSION.test(base)) return problem("text_not_readable");
+  const content = new Uint8Array(await request.arrayBuffer());
+  let text: string;
+  try {
+    // Keeps the invisible mark some files start with, so the file stays the same.
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
+  } catch {
+    return problem("text_not_readable");
+  }
+  const version = await gitVersion(content);
+  const failed = await publishChange(context, {
+    message: `Docs: ${base === null ? "create" : "update"} ${path}`,
+    look: { folder: folderOf(path) },
+    plan: (snapshot) => planSave({ path, text, base, version }, snapshot),
+    first: base === null ? { path, text } : "document_moved",
+  });
+  if (failed) return failed;
+  await endNotice(context, path);
+  return Response.json({ version } satisfies PublishAnswer);
+}
+
 export const publishRoutes: Route[] = [
   {
     method: "PUT",
     path: "/api/document",
     access: "repository",
-    // publish() checks write access itself, with GitHub, so that a refusal can
-    // say why (spec section 4.3).
+    // publishChange() checks write access itself, with GitHub, so that a refusal
+    // can say why (spec section 4.3).
     needs: "read",
-    handle: publish,
+    handle: saveDocument,
   },
 ];

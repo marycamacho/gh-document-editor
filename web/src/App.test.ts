@@ -18,6 +18,11 @@ vi.mock("./lib/api", async (original) => ({
   getEditing: vi.fn(),
   startEditing: vi.fn(),
   stopEditing: vi.fn(),
+  moveDocument: vi.fn(),
+  deleteDocument: vi.fn(),
+  createFolder: vi.fn(),
+  renameFolder: vi.fn(),
+  deleteFolder: vi.fn(),
 }));
 
 /** Stands in for the text editor, which needs a real browser. */
@@ -60,6 +65,8 @@ const drafts = () => new Drafts("writer");
 const kept = (path: string) => drafts().get(REPOSITORY, path);
 
 let documents: Record<string, string>;
+let folders: string[];
+let otherFiles: Record<string, number>;
 let app: ReturnType<typeof mount> | undefined;
 
 const page = () => document.body.textContent?.replace(/\s+/g, " ") ?? "";
@@ -151,13 +158,15 @@ beforeEach(() => {
     setTimeout(() => this.dispatchEvent(new Event("close")));
   };
   documents = { "a.md": "A first\n", "b.md": "B first\n" };
+  folders = [];
+  otherFiles = {};
   const repository = { owner: "team", name: "handbook", access: "write" as const };
   vi.mocked(api.getSession).mockResolvedValue({ login: "writer", name: "A Writer" });
   vi.mocked(api.getRepositories).mockResolvedValue({
     repositories: [repository], checking: false, incomplete: false,
   } as never);
   vi.mocked(api.getTree).mockImplementation(() =>
-    Promise.resolve({ repository, documents: Object.keys(documents), folders: [], complete: true }),
+    Promise.resolve({ repository, documents: Object.keys(documents), folders, otherFiles, complete: true }),
   );
   vi.mocked(api.getDocument).mockImplementation((_, path) =>
     Promise.resolve(bytes(documents[path] ?? "")),
@@ -170,6 +179,15 @@ beforeEach(() => {
   vi.mocked(api.getEditing).mockReset().mockResolvedValue([]);
   vi.mocked(api.startEditing).mockReset().mockResolvedValue({ others: [], alreadyEditing: false });
   vi.mocked(api.stopEditing).mockReset().mockResolvedValue(undefined);
+  vi.mocked(api.moveDocument).mockReset().mockImplementation(async (_, path, to) => {
+    const text = documents[path]!;
+    delete documents[path];
+    documents[to] = text;
+    return { version: await version(text) };
+  });
+  for (const action of [api.deleteDocument, api.createFolder, api.renameFolder, api.deleteFolder]) {
+    vi.mocked(action).mockReset().mockResolvedValue(undefined);
+  }
   vi.mocked(api.publish).mockReset().mockImplementation(async (_, path, text) => {
     documents[path] = text;
     return { version: await version(text) } as never;
@@ -1250,5 +1268,307 @@ describe("the same document in two tabs", () => {
     title.dispatchEvent(new Event("input", { bubbles: true }));
     await tap("Start writing");
     await shows("A document with this name is already in this folder.");
+  });
+});
+
+describe("renaming, moving and deleting", () => {
+  const MORE = "Rename, move or delete";
+  const GUIDE = `${HOME}/docs/guide.md`;
+  const dialog = () => document.querySelector("dialog");
+  const inDialog = (text: string) =>
+    vi.waitFor(() => expect(dialog()?.textContent?.replace(/\s+/g, " ")).toContain(text));
+  const dialogCloses = () => vi.waitFor(() => expect(dialog()).toBeNull());
+  const treeNames = () =>
+    [...document.querySelectorAll("nav a span:first-child, nav .folder")].map((n) => n.textContent);
+  const choice = (name: string) =>
+    vi.waitFor(() => {
+      const found = dialogButton(name);
+      expect(found?.disabled, `"${name}" can be tapped`).toBe(false);
+      return found!;
+    });
+  async function tapIn(name: string) {
+    (await choice(name)).click();
+    flushSync();
+  }
+  async function fill(selector: "input" | "select", value: string) {
+    const field = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLInputElement>(`dialog ${selector}`);
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    field.value = value;
+    field.dispatchEvent(new Event(selector === "input" ? "input" : "change", { bubbles: true }));
+    flushSync();
+  }
+  async function folderMenu(name: string) {
+    const more = await vi.waitFor(() => {
+      const found = document.querySelector<HTMLButtonElement>(
+        `[aria-label="Change folder ${name}"]`,
+      );
+      expect(found?.disabled).toBe(false);
+      return found!;
+    });
+    more.click();
+    flushSync();
+  }
+  beforeEach(() => {
+    documents = { "a.md": "A first\n", "docs/guide.md": "Guide\n", "docs/b.md": "B\n" };
+  });
+
+  it("renames the open document, and shows it under its new name", async () => {
+    await open(GUIDE);
+    await tap(MORE);
+    await tapIn("Rename");
+    await inDialog("Rename guide.md");
+    await tapIn("Rename");
+    await inDialog("Type a new name.");
+    await fill("input", "B.md");
+    await inDialog("already in this folder");
+    expect(api.moveDocument).not.toHaveBeenCalled();
+    await fill("input", "manual.md");
+    // GitHub does not give the new address yet. The person still sees the document.
+    vi.mocked(api.getDocument).mockRejectedValue(new api.Problem("Gone.", "document_not_found"));
+    await tapIn("Rename");
+    await dialogCloses();
+    expect(api.moveDocument).toHaveBeenCalledWith(
+      REPOSITORY, "docs/guide.md", "docs/manual.md", await version("Guide\n"),
+    );
+    await vi.waitFor(() => expect(location.hash).toBe(`${HOME}/docs/manual.md`));
+    await shows("The document is now named manual.md.");
+    expect(document.querySelector(".document")?.textContent).toContain("Guide");
+    expect(treeNames()).toEqual(["docs", "b.md", "manual.md", "a.md"]);
+  });
+
+  it("moves a document to another folder, and shows a newer version if that is what moved", async () => {
+    await open(GUIDE);
+    await shows("Guide");
+    await tap(MORE);
+    documents["docs/guide.md"] = "Theirs\n";
+    await tapIn("Move");
+    await inDialog("Move guide.md");
+    await fill("select", "");
+    await tapIn("Move");
+    await shows("The document is now in the top level.");
+    await vi.waitFor(() => expect(location.hash).toBe(`${HOME}/guide.md`));
+    await shows("Theirs");
+  });
+
+  it("says when there is no other folder, and when the name is taken there", async () => {
+    documents = { "a.md": "A\n" };
+    await open(A);
+    await tap(MORE);
+    await tapIn("Move");
+    await inDialog("There is no other folder to move it to.");
+    await tapIn("Close");
+    await dialogCloses();
+
+    await unmount(app!);
+    documents = { "a.md": "A\n", "docs/A.md": "Other\n" };
+    await open(A);
+    await tap(MORE);
+    await tapIn("Move");
+    await tapIn("Move");
+    await inDialog("already in that folder");
+    expect(api.moveDocument).not.toHaveBeenCalled();
+  });
+
+  it("deletes a document after asking, and goes back to the repository", async () => {
+    await open(GUIDE);
+    await tap(MORE);
+    await tapIn("Delete");
+    await inDialog("docs/guide.md will be deleted for everyone.");
+    expect(api.deleteDocument).not.toHaveBeenCalled();
+    await tapIn("Delete");
+    await vi.waitFor(() => expect(location.hash).toBe(HOME));
+    await shows("docs/guide.md was deleted.");
+    expect(api.deleteDocument).toHaveBeenCalledWith(
+      REPOSITORY, "docs/guide.md", await version("Guide\n"),
+    );
+    expect(treeNames()).toEqual(["docs", "b.md", "a.md"]);
+  });
+
+  it("does nothing when the person cancels", async () => {
+    await open(GUIDE);
+    await tap(MORE);
+    await tapIn("Delete");
+    await inDialog("will be deleted");
+    await tapIn("Cancel");
+    await dialogCloses();
+    expect(api.deleteDocument).not.toHaveBeenCalled();
+  });
+
+  it("shows the newest version when a document changed before it was deleted", async () => {
+    vi.mocked(api.deleteDocument).mockRejectedValue(
+      new api.Problem("This document changed after you opened it.", "document_changed_not_deleted"),
+    );
+    await open(GUIDE);
+    await tap(MORE);
+    await tapIn("Delete");
+    await inDialog("will be deleted");
+    documents["docs/guide.md"] = "Theirs\n";
+    await tapIn("Delete");
+    await inDialog("This document changed after you opened it.");
+    expect(dialogButton("Delete")).toBeUndefined();
+    await tapIn("Close");
+    await dialogCloses();
+    await shows("Theirs");
+
+    vi.mocked(api.deleteDocument).mockResolvedValue(undefined);
+    await tap(MORE);
+    await tapIn("Delete");
+    await inDialog("will be deleted");
+    await tapIn("Delete");
+    await shows("docs/guide.md was deleted.");
+    expect(api.deleteDocument).toHaveBeenLastCalledWith(
+      REPOSITORY, "docs/guide.md", await version("Theirs\n"),
+    );
+  });
+
+  it("creates a folder", async () => {
+    await open(HOME);
+    await tap("New folder");
+    await inDialog("Folder name");
+    await tapIn("Create folder");
+    await inDialog("Give the folder a name.");
+    await fill("select", "docs");
+    await fill("input", "Plans 2027");
+    await tapIn("Create folder");
+    await shows("The folder docs/Plans 2027 was created.");
+    expect(api.createFolder).toHaveBeenCalledWith(REPOSITORY, "docs/Plans 2027");
+    expect(treeNames()).toEqual(["docs", "Plans 2027", "b.md", "guide.md", "a.md"]);
+  });
+
+  it("renames a folder, says what else is in it, and keeps the open document open", async () => {
+    await open(GUIDE);
+    await shows("Guide");
+    // Added by someone else since the tree was fetched.
+    otherFiles = { docs: 3 };
+    documents["docs/new.md"] = "New\n";
+    await folderMenu("docs");
+    await tapIn("Rename");
+    await inDialog("This folder holds 3 files that Wordwell does not show. They move with the folder.");
+    await fill("input", "manual");
+    await tapIn("Rename");
+    await shows("The folder is now named manual.");
+    expect(api.renameFolder).toHaveBeenCalledWith(REPOSITORY, "docs", "manual");
+    await vi.waitFor(() => expect(location.hash).toBe(`${HOME}/manual/guide.md`));
+    expect(treeNames()).toEqual(["manual", "b.md", "guide.md", "new.md", "a.md"]);
+    expect(document.querySelector(".document")?.textContent).toContain("Guide");
+  });
+
+  it("deletes only an empty folder", async () => {
+    folders = ["empty"];
+    await open(HOME);
+    await folderMenu("docs");
+    await tapIn("Delete");
+    await inDialog("not empty. It holds 2 documents.");
+    expect(dialogButton("Delete")).toBeUndefined();
+    await tapIn("Close");
+    await dialogCloses();
+    await folderMenu("empty");
+    await tapIn("Delete");
+    await inDialog("empty is empty.");
+    await tapIn("Delete");
+    await shows("empty was deleted.");
+    expect(api.deleteFolder).toHaveBeenCalledExactlyOnceWith(REPOSITORY, "empty");
+    expect(treeNames()).toEqual(["docs", "a.md"]);
+  });
+
+  it("does not delete a folder that holds only files the app does not show", async () => {
+    folders = ["empty"];
+    await open(HOME);
+    otherFiles = { empty: 1 };
+    await folderMenu("empty");
+    await tapIn("Delete");
+    await inDialog("It holds 1 file that Wordwell does not show.");
+    expect(dialogButton("Delete")).toBeUndefined();
+  });
+
+  it("is not available for a document with changes that are not saved, or its folder", async () => {
+    keep({ path: "docs/guide.md", base: await version("Guide\n"), text: "Mine\n" });
+    await open(GUIDE);
+    await shows("Save or delete them before you rename, move or delete the document.");
+    expect(button(MORE)).toBeUndefined();
+    await folderMenu("docs");
+    await tapIn("Rename");
+    await inDialog("You have changes to docs/guide.md that are not saved.");
+    expect(dialogButton("Rename")).toBeUndefined();
+    await tapIn("Close");
+    await dialogCloses();
+    await goTo(A);
+    await tap(MORE);
+    await choice("Rename");
+  });
+
+  it("is not available to a person who can only read", async () => {
+    const repository = { owner: "team", name: "handbook", access: "read" as const };
+    vi.mocked(api.getTree).mockResolvedValue({
+      repository, documents: ["a.md", "docs/b.md"], folders: [], otherFiles: {}, complete: true,
+    });
+    await open(A);
+    await shows("A first");
+    for (const name of [MORE, "New folder", "New document", "Edit"]) {
+      expect(button(name)).toBeUndefined();
+    }
+    expect(document.querySelector('[aria-label^="Change folder"]')).toBeNull();
+  });
+
+  it("says when the person can no longer change the repository", async () => {
+    await open(GUIDE);
+    await tap(MORE);
+    vi.mocked(api.canPublish).mockResolvedValue(false);
+    await tapIn("Delete");
+    await shows("You can no longer change this repository. You can still read it.");
+    await dialogCloses();
+  });
+
+  it("says who is editing before the person confirms", async () => {
+    await open(GUIDE);
+    await tap(MORE);
+    vi.mocked(api.getEditing).mockResolvedValue([
+      { path: "docs/guide.md", name: "Ana", since: 0 },
+      { path: "a.md", name: "Ben", since: 0 },
+    ]);
+    await tapIn("Delete");
+    await inDialog("Being edited by Ana since");
+    expect(dialog()?.textContent).not.toContain("Ben");
+    await tapIn("Cancel");
+    await dialogCloses();
+    await folderMenu("docs");
+    await tapIn("Rename");
+    await inDialog("docs/guide.md: being edited by Ana since");
+  });
+
+  it("gives the message for an owner or admin when it is refused, and changes nothing", async () => {
+    vi.mocked(api.renameFolder).mockRejectedValue(
+      new api.Problem("Refused.", "publish_refused", {
+        cause: "archived", ownerIs: "organization", reason: "",
+      }),
+    );
+    await open(HOME);
+    await folderMenu("docs");
+    await tapIn("Rename");
+    await fill("input", "manual");
+    await tapIn("Rename");
+    await inDialog("This could not be done, and nothing was changed.");
+    const message = document.querySelector<HTMLTextAreaElement>("dialog textarea")?.value;
+    expect(message).toContain("Action: Rename docs\nPath: docs");
+    expect(message).toContain("This repository is archived");
+    await tapIn("Close");
+    await dialogCloses();
+    expect(treeNames()).toEqual(["docs", "a.md"]);
+  });
+
+  it("can be tried again after a problem that passes", async () => {
+    vi.mocked(api.createFolder).mockRejectedValueOnce(
+      new api.Problem("GitHub is not responding.", "github_unavailable"),
+    );
+    await open(HOME);
+    await tap("New folder");
+    await fill("input", "plans");
+    await tapIn("Create folder");
+    await inDialog("GitHub is not responding.");
+    await tapIn("Create folder");
+    await shows("The folder plans was created.");
   });
 });
