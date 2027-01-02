@@ -394,7 +394,7 @@ Operations:
 - **Browsers.** Current Safari on iOS, Chrome on Android, and Chrome, Safari, Firefox and Edge on computers.
 - **Accessibility.** Every action works by keyboard, controls have labels, and contrast meets WCAG AA.
 - **Large repositories.** A repository with 2,000 documents loads and filters without a visible delay.
-- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. Before version 1.0.0, and before a release that changes saving, moving or sign-in, the main actions are tried by hand on the live site, on a phone and a computer. This uses two test repositories: one that saves directly and one that requires a pull request.
+- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. Before version 1.0.0, the owner tries the main actions by hand on the live site.
 
 ## 8. Problems and messages
 
@@ -463,7 +463,7 @@ Done:
 
 To complete version 1.0.0, in this order:
 
-1. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and manual test
+1. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Try the pre-release on the live site
 2. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
