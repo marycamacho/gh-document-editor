@@ -51,8 +51,8 @@ export default defineConfig({
   build: {
     target: "es2022",
     rollupOptions: {
-      // The guide is a page of its own, so it can be read without signing in.
-      input: ["index.html", "guide.html"].map((page) => `${import.meta.dirname}/${page}`),
+      // Each is a page of its own. The guide and the privacy policy can be read without signing in.
+      input: ["index.html", "guide.html", "privacy.html"].map((page) => `${import.meta.dirname}/${page}`),
     },
     // The content security policy does not allow files written into the page.
     assetsInlineLimit: 0,

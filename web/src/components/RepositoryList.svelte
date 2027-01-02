@@ -114,6 +114,7 @@
   <h1>Wordwell</h1>
   <p>Signed in as {name}.</p>
   <p><a class="guide" href="/guide" target="_blank" rel="noopener">How to use Wordwell</a></p>
+  <p><a class="guide" href="/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
 
   {#if notice}<p class="notice" role="alert">{notice}</p>{/if}
 

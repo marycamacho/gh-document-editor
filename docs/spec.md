@@ -31,7 +31,7 @@ Goals:
 - Nobody overwrites another person's work without seeing it first.
 - Adding a repository needs no code change and no new release.
 - Access follows GitHub permissions. The app has no permission system of its own.
-- The app names no business or person in its interface, messages or guide.
+- The app names no business or person in its interface, messages or guide. The privacy policy names who runs the service, because people have to know who is responsible.
 
 Not in version 1.0:
 
@@ -298,6 +298,7 @@ Browser                               Service                      GitHub
 - `marked` and DOMPurify render documents. Mermaid draws diagrams in the browser, and loads only when a document has one. Its license (MIT) and the notices for the code it includes are shipped with the app.
 - A web app manifest and icons let people add the web app to a phone's home screen or a computer. This is not the desktop app (section 9). There is no service worker, so the browser keeps no documents for offline use. The only text it keeps is the person's own unpublished text (section 4.3).
 - The user guide is a page of its own, `/guide`. It can be read without signing in and is linked from the sign-in screen, the repository list and every repository. It opens in a new tab, so text being edited stays open.
+- The privacy policy is also a page of its own, `/privacy`. It can be read without signing in and is linked from the sign-in screen and the repository list. It says what is stored, for how long and how to remove it. It changes together with what the service stores.
 
 ### 5.2 Service
 
@@ -392,7 +393,7 @@ Operations:
 - **Browsers.** Current Safari on iOS, Chrome on Android, and Chrome, Safari, Firefox and Edge on computers.
 - **Accessibility.** Every action works by keyboard, controls have labels, and contrast meets WCAG AA.
 - **Large repositories.** A repository with 2,000 documents loads and filters without a visible delay.
-- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. One end-to-end test runs the main actions against a test repository.
+- **Tests come with each change** and run on every pull request, with type checks, lint and a dependency check. Service routes are tested with GitHub's answers simulated. Before version 1.0.0, and before a release that changes saving, moving or sign-in, the main actions are tried by hand on the live site, on a phone and a computer. This uses two test repositories: one that saves directly and one that requires a pull request.
 
 ## 8. Problems and messages
 
@@ -442,7 +443,8 @@ The web app comes first. Installed apps are planned after it, and should share i
 
 ## 10. Before version 1.0.0
 
-- Usage limits suited to public use, a privacy notice and a support contact are in place.
+- Usage limits suited to public use and a support contact are in place.
+- The privacy policy is published, and email to the address in it arrives.
 - Full testing is complete and the release is approved.
 
 ## 11. Build order
@@ -460,7 +462,7 @@ Done:
 
 To complete version 1.0.0, in this order:
 
-1. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+1. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and manual test
 2. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:

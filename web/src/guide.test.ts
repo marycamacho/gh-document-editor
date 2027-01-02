@@ -56,7 +56,7 @@ describe("the installed app", () => {
     expect(icons.length).toBeGreaterThan(0);
     for (const { src, sizes } of icons) expect(size(src), src).toBe(sizes);
     expect(size("/apple-touch-icon.png")).toBe("180x180");
-    for (const page of ["index.html", "guide.html"]) {
+    for (const page of ["index.html", "guide.html", "privacy.html"]) {
       const links = [...read(page).matchAll(/rel="(?:apple-touch-)?icon" href="([^"]+)"/g)];
       expect(links).toHaveLength(3);
       for (const [, href] of links) expect(() => read(`public${href}`), href).not.toThrow();

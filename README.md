@@ -40,6 +40,7 @@ repository list, and listing, reading, publishing and organizing documents. It a
 | Keeping links working when something moves | `web/src/lib/move-links.ts` and `web/src/lib/repository-text.ts` |
 | Page security headers | `web/public/_headers` |
 | The user guide, at `/guide` | `web/guide.html` |
+| The privacy policy, at `/privacy`. It has to match what the service stores | `web/privacy.html` |
 | What a phone or computer needs to add the web app to its home screen | `web/public/manifest.webmanifest`, and the icons next to it. All the artwork is in `design/icons/` |
 
 ```bash
