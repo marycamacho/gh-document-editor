@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SESSION_COOKIE } from "../src/http";
+import { handleRequest, networkOf } from "../src/router";
 import { Browser, mockGitHub, ORIGIN, tokenAnswer } from "./helpers";
 
 describe("requests that change something", () => {
@@ -54,5 +55,37 @@ describe("rate limits", () => {
     expect(statuses[0]).toBe(302);
     expect(statuses).toContain(429);
     expect((await new Browser().request("/auth/sign-in")).status).toBe(302);
+  });
+
+  it("slow down a visitor who makes up a new session each time, before anything is looked up", async () => {
+    const limit = vi.fn(() => Promise.resolve({ success: limit.mock.calls.length <= 2 }));
+    const getByName = vi.fn(() => ({ open: () => Promise.resolve({ status: "signed-out" }) }));
+    const handle = () => new Response();
+    const visitor = new Browser("192.0.2.250", (request, env) =>
+      handleRequest([{ method: "GET", path: "/test", access: "signed-in", handle }], request, {
+        ...env,
+        ADDRESS_LIMIT: { limit },
+        SESSIONS: { getByName },
+      } as unknown as Env),
+    );
+    const statuses: number[] = [];
+    for (const letter of ["a", "b", "c", "d"]) {
+      visitor.cookies.set(SESSION_COOKIE, letter.repeat(43));
+      statuses.push((await visitor.request("/test")).status);
+    }
+    expect(statuses).toEqual([401, 401, 429, 429]);
+    expect(limit.mock.calls).toEqual(Array(4).fill([{ key: "192.0.2.250" }]));
+    expect(getByName).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["192.0.2.1", "192.0.2.1"],
+    ["2001:db8:1:2:3:4:5:6", "2001:db8:1:2"],
+    ["2001:db8:1:2::9", "2001:db8:1:2"],
+    ["2001:db8::9", "2001:db8:0:0"],
+    ["::1", "0:0:0:0"],
+  ])("count %s as %s", (address, network) => {
+    const headers = { "CF-Connecting-IP": address };
+    expect(networkOf(new Request(ORIGIN, { headers }))).toBe(network);
   });
 });

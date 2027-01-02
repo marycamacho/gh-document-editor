@@ -1,0 +1,231 @@
+:root {
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-soft: #f0fdfa;
+  --bg: #ffffff;
+  --bg-subtle: #f1f5f9;
+  --border: #e2e8f0;
+  --control-border: #64748b;
+  --text: #0f172a;
+  --text-muted: #475569;
+  color: var(--text);
+  background: var(--bg);
+  font: 1rem/1.5 system-ui, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none;
+}
+
+.narrow {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 1.25rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #ffffff;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  background: var(--accent-hover);
+}
+
+.button.secondary {
+  background: var(--border);
+  color: var(--text);
+}
+
+.button.secondary:hover {
+  background: #cbd5e1;
+}
+
+.button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.button.danger {
+  background: #b91c1c;
+}
+
+.button.danger:hover {
+  background: #991b1b;
+}
+
+.guide {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+input:is([type="text"], [type="search"]),
+select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 0.25rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+.badge {
+  flex-shrink: 0;
+  padding: 0 0.5rem;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.notice {
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+}
+
+dialog {
+  box-sizing: border-box;
+  width: min(28rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 12px;
+  color: inherit;
+}
+
+dialog::backdrop {
+  background: rgb(15 23 42 / 0.5);
+}
+
+dialog h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+/* A document's own content. */
+.document {
+  max-width: 48rem;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+  /* Keeps anything in a document inside its own area. */
+  contain: paint;
+}
+
+.document h1,
+.document h2 {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--border);
+}
+
+.document h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+
+.document h2 {
+  font-size: 1.375rem;
+}
+
+.document h3 {
+  font-size: 1.125rem;
+}
+
+.document pre {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  overflow-x: auto;
+}
+
+.document code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  font-size: 0.9em;
+}
+
+.document pre code {
+  padding: 0;
+  background: none;
+}
+
+.document blockquote {
+  margin-left: 0;
+  padding-left: 1rem;
+  border-left: 3px solid var(--border);
+  color: var(--text-muted);
+}
+
+.document .wide-content {
+  margin: 1rem 0;
+  overflow-x: auto;
+}
+
+.document table {
+  border-collapse: collapse;
+}
+
+.document th,
+.document td {
+  min-width: 5rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border);
+}
+
+.document svg {
+  display: block;
+}
+
+.document .document-settings {
+  margin: 1rem 0;
+  color: var(--text-muted);
+}
+
+.document .document-settings summary {
+  min-height: 44px;
+  line-height: 44px;
+  cursor: pointer;
+}
+
+.document .image-note,
+.document .diagram-note {
+  color: var(--text-muted);
+  font-style: italic;
+}

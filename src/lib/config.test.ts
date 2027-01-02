@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ConfigError, parseConfig, parseRepoList } from "./config";
 
 const base = {
-  REPO_OWNER: "cirdia-wellness",
-  REPO_NAME: "cirdia-documentation",
+  REPO_OWNER: "example-org",
+  REPO_NAME: "handbook",
 };
 
 describe("parseConfig", () => {
@@ -15,9 +15,9 @@ describe("parseConfig", () => {
     expect(c.displayName).toBe("");
   });
 
-  it("throws a readable error when an override clears the repo config", () => {
+  it("throws a readable error when no library is set", () => {
     expect(() => parseConfig({})).toThrow(ConfigError);
-    expect(() => parseConfig({ REPO_OWNER: "x" })).toThrow(/\.env override/);
+    expect(() => parseConfig({ REPO_OWNER: "x" })).toThrow(/Add REPO_OWNER and REPO_NAME/);
   });
 
   it("treats .env.example placeholders as absent", () => {
@@ -52,11 +52,11 @@ describe("parseConfig", () => {
   it("always lists the primary repo, plus any REPOS entries", () => {
     const c = parseConfig({
       ...base,
-      REPOS: "marycamacho/writing, cirdia-wellness/cirdia-documentation",
+      REPOS: "example-org/notes, example-org/handbook",
     });
     expect(c.repos).toEqual([
-      { owner: "cirdia-wellness", repo: "cirdia-documentation", defaultBranch: "main" },
-      { owner: "marycamacho", repo: "writing", defaultBranch: "main" },
+      { owner: "example-org", repo: "handbook", defaultBranch: "main" },
+      { owner: "example-org", repo: "notes", defaultBranch: "main" },
     ]);
   });
 });

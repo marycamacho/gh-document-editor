@@ -1,4 +1,5 @@
-/** Sign in with GitHub, sign out, and "who is signed in" (spec sections 5.1 and 8). */
+/** Sign in with GitHub, sign out, and "who is signed in" (spec sections 4.1 and 6). */
+import type { SessionAnswer } from "../../shared/api";
 import { randomId, sha256 } from "./crypto";
 import { approvalUrl, exchangeCode, fetchPerson } from "./github-auth";
 import {
@@ -105,6 +106,7 @@ export const signInRoutes: Route[] = [
     method: "GET",
     path: "/api/session",
     access: "signed-in",
-    handle: ({ person }) => Response.json({ login: person.login, name: person.name }),
+    handle: ({ person }) =>
+      Response.json({ login: person.login, name: person.name } satisfies SessionAnswer),
   },
 ];

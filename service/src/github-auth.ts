@@ -1,4 +1,5 @@
 /** GitHub's sign-in endpoints: approve, exchange, renew, and who is this. */
+import { apiHeaders } from "./github-api";
 import { log } from "./log";
 
 const TIMEOUT_MS = 10_000;
@@ -117,12 +118,7 @@ export function renewTokens(app: AppCredentials, refreshToken: string): Promise<
 export async function fetchPerson(accessToken: string): Promise<Result<Person>> {
   try {
     const response = await fetch("https://api.github.com/user", {
-      headers: {
-        Accept: "application/vnd.github+json",
-        Authorization: `Bearer ${accessToken}`,
-        "User-Agent": "wordwell",
-        "X-GitHub-Api-Version": "2026-03-10",
-      },
+      headers: apiHeaders(accessToken),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!response.ok) {

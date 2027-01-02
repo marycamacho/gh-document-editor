@@ -2,7 +2,7 @@
 #
 # Builds macOS (Apple Silicon + Intel, signed & notarized when the APPLE_*
 # secrets are present) and Windows (unsigned — users click through SmartScreen).
-# The release is created as a draft so Mary reviews and publishes it.
+# The release is created as a draft so the maintainer reviews and publishes it.
 #
 # Required repo secrets for macOS signing (Settings → Secrets → Actions):
 #   APPLE_CERTIFICATE            base64 of the Developer ID Application .p12

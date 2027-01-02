@@ -3,16 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>Wordwell</title>
-    <link rel="stylesheet" href="/main.css" />
-    <script type="module" src="/main.js"></script>
+    <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <main>
-      <h1>Wordwell</h1>
-      <p id="status" role="status">Loading…</p>
-      <a id="sign-in" class="button" href="/auth/sign-in" hidden>Sign in with GitHub</a>
-      <button id="sign-out" class="button" type="button" hidden>Sign out</button>
-    </main>
+    <div id="app"></div>
   </body>
 </html>

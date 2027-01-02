@@ -13,13 +13,14 @@
   // are kept (service/src/log.ts).
   "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "assets": {
-    "directory": "./web",
+    "directory": "./web/dist",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/auth/*"]
   },
   "exports": {
     "Session": { "type": "durable-object", "storage": "sqlite" },
-    "SignInAttempt": { "type": "durable-object", "storage": "sqlite" }
+    "SignInAttempt": { "type": "durable-object", "storage": "sqlite" },
+    "Editing": { "type": "durable-object", "storage": "sqlite" }
   },
   "vars": {
     "APP_ORIGIN": "https://wordwell.page",
@@ -29,11 +30,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "SESSIONS", "class_name": "Session" },
-      { "name": "SIGN_IN_ATTEMPTS", "class_name": "SignInAttempt" }
+      { "name": "SIGN_IN_ATTEMPTS", "class_name": "SignInAttempt" },
+      { "name": "EDITING", "class_name": "Editing" }
     ]
   },
   "ratelimits": [
     { "name": "VISITOR_LIMIT", "namespace_id": "7101", "simple": { "limit": 30, "period": 60 } },
-    { "name": "SESSION_LIMIT", "namespace_id": "7102", "simple": { "limit": 300, "period": 60 } }
+    { "name": "SESSION_LIMIT", "namespace_id": "7102", "simple": { "limit": 300, "period": 60 } },
+    // Higher than one person needs, because an office can share one address.
+    { "name": "ADDRESS_LIMIT", "namespace_id": "7103", "simple": { "limit": 600, "period": 60 } }
   ]
 }

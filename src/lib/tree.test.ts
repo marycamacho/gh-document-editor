@@ -26,6 +26,15 @@ describe("buildTree", () => {
   it("handles an empty list", () => {
     expect(buildTree([])).toEqual([]);
   });
+
+  it("adds folders that have no documents, once", () => {
+    const tree = buildTree(["Brand/voice.md"], ["Brand", "Plans/2027"]);
+    expect(tree.map((n) => n.name)).toEqual(["Brand", "Plans"]);
+    expect(tree[0].children.map((n) => n.name)).toEqual(["voice.md"]);
+    expect(tree[1].children).toEqual([
+      { name: "2027", path: "Plans/2027", type: "dir", children: [] },
+    ]);
+  });
 });
 
 describe("folderPaths", () => {

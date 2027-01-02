@@ -1,12 +1,7 @@
 /** Map raw GitHub / network failures to the plain-language messages in docs/spec.md §8. */
 
 export type FriendlyErrorKind =
-  | "auth"
-  | "no-access"
-  | "offline"
-  | "rate-limit"
-  | "conflict"
-  | "unknown";
+  "auth" | "no-access" | "offline" | "rate-limit" | "conflict" | "unknown";
 
 export interface FriendlyError {
   kind: FriendlyErrorKind;
@@ -30,7 +25,8 @@ export function toFriendlyError(err: unknown): FriendlyError {
   // A request that never got an HTTP status means the network is down or unreachable.
   const networkFailure =
     e.kind === "network" ||
-    ((err instanceof TypeError || /fetch failed|failed to fetch|network|connect/i.test(e.message ?? "")) &&
+    ((err instanceof TypeError ||
+      /fetch failed|failed to fetch|network|connect/i.test(e.message ?? "")) &&
       e.status === undefined);
   const explicitlyOffline = typeof navigator !== "undefined" && navigator.onLine === false;
   if (networkFailure || explicitlyOffline) {
@@ -50,13 +46,14 @@ export function toFriendlyError(err: unknown): FriendlyError {
       return {
         kind: "no-access",
         message:
-          "We can't reach the document library. Ask Mary to check you've been added to the repo.",
+          "We can't reach the document library. Ask the person who manages your documents to check that you have access.",
       };
     case 409:
     case 422:
       return {
         kind: "conflict",
-        message: "The document changed on GitHub while saving. Your text is safe — trying again usually fixes it.",
+        message:
+          "The document changed on GitHub while saving. Your text is safe — trying again usually fixes it.",
       };
   }
 
