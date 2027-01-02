@@ -61,7 +61,9 @@ function addressAt(text: string, from: number, to: number, isHtml: boolean, seve
 
 /** A tag that can hold an address. Nothing in it can match in two ways, so this stays fast. */
 const TAG = /<(?:a|img|source|video|audio)\s(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
-const ATTRIBUTE = /\s(href|src|srcset|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))/gi;
+/** Every attribute in turn, so that words inside the value of another one are not taken for one. */
+const ATTRIBUTE = /\s([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/g;
+const HOLDS_ADDRESS = /^(?:href|src|srcset|poster)$/i;
 
 function* addressesInHtml(text: string, start: number, end: number): Generator<Address> {
   // Comments keep their length, so that places stay right.
@@ -69,6 +71,7 @@ function* addressesInHtml(text: string, start: number, end: number): Generator<A
   for (const tag of html.matchAll(TAG)) {
     for (const match of tag[0].matchAll(ATTRIBUTE)) {
       const [all, name, double, single, bare] = match;
+      if (!HOLDS_ADDRESS.test(name!)) continue;
       const value = double ?? single ?? bare ?? "";
       const isQuoted = bare === undefined;
       const to = start + tag.index + match.index + all.length - (isQuoted ? 1 : 0);
@@ -78,18 +81,45 @@ function* addressesInHtml(text: string, start: number, end: number): Generator<A
   }
 }
 
+/** How markdown compares the names of links that are defined elsewhere in the document. */
+const sameLabel = (label: string) => label.replace(/\s+/g, " ").trim().toLowerCase();
+
 /** In the order they are in the text. */
 export function addressesIn(text: string): Address[] {
   const found: Address[] = [];
+  const defined = new Set<string>();
+  /** The second part of `[a][b](c.md)`. */
+  const secondParts: { from: number; label: string }[] = [];
+  const addUrl = (from: number, to: number) => {
+    const inBrackets = text[from] === "<" && text[to - 1] === ">";
+    found.push(addressAt(text, inBrackets ? from + 1 : from, inBrackets ? to - 1 : to, false));
+  };
   // The parser expects "\n" alone. A space keeps every place the same.
-  markdown.parse(text.replaceAll("\r", " ")).iterate({
-    enter: ({ name, from, to }) => {
+  const lines = text.replaceAll("\r", " ");
+  markdown.parse(lines).iterate({
+    enter: ({ name, from, to, node }) => {
+      const parent = node.parent?.name ?? "";
       if (name === "HTMLBlock" || name === "HTMLTag") found.push(...addressesInHtml(text, from, to));
       else if (name === "URL") {
-        const inBrackets = text[from] === "<" && text[to - 1] === ">";
-        found.push(addressAt(text, inBrackets ? from + 1 : from, inBrackets ? to - 1 : to, false));
+        // Anywhere else it is text that became a link by itself, such as an email address.
+        const before = node.prevSibling;
+        const isAddress = parent === "LinkReference" || (before !== null && text[before.from] === "(");
+        if (isAddress || WEB.test(text.slice(from, to))) addUrl(from, to);
+      } else if (name === "LinkLabel") {
+        const label = sameLabel(text.slice(from + 1, to - 1));
+        if (parent === "LinkReference") defined.add(label);
+        else if (text[to] === "(") secondParts.push({ from, label });
       }
     },
   });
-  return found.filter((a) => a.means !== "");
+  // The parser takes `[a][b]` for a link that is defined elsewhere. If it is not,
+  // `[b](c.md)` is an ordinary link.
+  for (const { from, label } of secondParts) {
+    if (defined.has(label)) continue;
+    const end = lines.indexOf("\n", from);
+    const line = markdown.parse(lines.slice(from, end < 0 ? undefined : end));
+    const url = line.topNode.firstChild?.getChild("Link")?.getChild("URL");
+    if (url) addUrl(from + url.from, from + url.to);
+  }
+  return found.filter((a) => a.means !== "").sort((a, b) => a.from - b.from);
 }

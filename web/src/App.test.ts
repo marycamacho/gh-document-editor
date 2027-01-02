@@ -1711,6 +1711,7 @@ describe("renaming, moving and deleting", () => {
       await tapIn("Delete");
       await tapIn("Delete");
       await inDialog("Cannot connect.");
+      delete documents["docs/guide.md"];
       await tapIn("Delete");
       await shows("docs/guide.md was deleted.");
       expect(page()).not.toContain("no longer here");
@@ -1725,8 +1726,37 @@ describe("renaming, moving and deleting", () => {
       await fill("input", "manual");
       await tapIn("Rename");
       await inDialog("Cannot connect.");
+      documents = { "a.md": "[g](manual/guide.md)\n", "manual/guide.md": "Guide\n", "manual/b.md": "B\n" };
       await tapIn("Rename");
       await shows("The folder is now named manual. Links were updated in 1 document.");
+    });
+
+    it("does not say that the folder was renamed when someone else took it away", async () => {
+      vi.mocked(api.renameFolder).mockRejectedValueOnce(LOST).mockRejectedValueOnce(NO_FOLDER);
+      await open(HOME);
+      await folderMenu("docs");
+      await tapIn("Rename");
+      await fill("input", "manual");
+      await tapIn("Rename");
+      await inDialog("Cannot connect.");
+      documents = { "a.md": "A\n", "other/guide.md": "Guide\n" };
+      await tapIn("Rename");
+      await inDialog("no longer here");
+      expect(page()).not.toContain("is now named");
+    });
+
+    it("says that the document was moved, and shows it, when someone has edited it since", async () => {
+      vi.mocked(api.moveDocument).mockRejectedValueOnce(LOST).mockRejectedValueOnce(GONE);
+      await open(GUIDE);
+      await tap(MORE);
+      await tapIn("Move");
+      await fill("select", "");
+      await tapIn("Move");
+      await inDialog("Cannot connect.");
+      documents = { "a.md": "A\n", "docs/b.md": "B\n", "guide.md": "Theirs\n" };
+      await tapIn("Move");
+      await shows("The document is now in the top level.");
+      await shows("Theirs");
     });
 
     it("says that the folder was created, when it was", async () => {
@@ -1738,8 +1768,23 @@ describe("renaming, moving and deleting", () => {
       await fill("input", "plans");
       await tapIn("Create folder");
       await inDialog("Cannot connect.");
+      folders = ["plans"];
       await tapIn("Create folder");
       await shows("The folder plans was created.");
+    });
+
+    it("does not say that the folder was created when a hidden file has its name", async () => {
+      vi.mocked(api.createFolder)
+        .mockRejectedValueOnce(LOST)
+        .mockRejectedValueOnce(new api.Problem("In use.", "folder_name_taken"));
+      await open(HOME);
+      await tap("New folder");
+      await fill("input", "plans");
+      await tapIn("Create folder");
+      await inDialog("Cannot connect.");
+      await tapIn("Create folder");
+      await inDialog("In use.");
+      expect(page()).not.toContain("was created");
     });
 
     it("says that it is gone when the first try was never sent", async () => {

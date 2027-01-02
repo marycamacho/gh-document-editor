@@ -160,7 +160,7 @@ export function planMove(
 
 /** The other documents that link to this one. */
 export function documentsLinkingTo(
-  { documents }: Reading,
+  { paths, documents }: Reading,
   target: string,
   repository: string,
 ): string[] {
@@ -168,7 +168,8 @@ export function documentsLinkingTo(
     if (kind === "web") return pathsOnGitHub(means, repository).includes(target);
     if (several) return false;
     const found = pathFrom(path, means);
-    return found === target || found === withoutEnding(target);
+    if (found === null || paths.has(found)) return found === target;
+    return found === withoutEnding(target);
   };
   return documents
     .filter((d) => d.path !== target && d.addresses.some((a) => linksToIt(d.path, a)))

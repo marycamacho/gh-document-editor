@@ -25,6 +25,28 @@ describe("the addresses in a document", () => {
     expect(found(text)).toEqual([[written, "path", means]]);
   });
 
+  it.each(["- [x][Plan](plan.md)", "See [1][Plan](plan.md 'T').\r\n", "![x][Plan](plan.md)", "[a][Plan](<plan.md>)"])(
+    "finds a link right after other brackets in %j",
+    (text) => {
+      expect(found(text)).toEqual([["plan.md", "path", "plan.md"]]);
+    },
+  );
+
+  it("does not take the text of a link for an address", () => {
+    expect(found("[jo@example.com](b.md) ![www.example.com]( <c.md> )")).toEqual([
+      ["b.md", "path", "b.md"],
+      ["c.md", "path", "c.md"],
+    ]);
+  });
+
+  it("does not find one after a link that is defined elsewhere", () => {
+    expect(found("[x][Plan](plan.md)\n\n[plan]: other.md").map(([written]) => written)).toEqual(["other.md"]);
+  });
+
+  it("keeps the order of the text", () => {
+    expect(found("[1][A](a.md) [B](b.md) [2][C](c.md)").map(([written]) => written)).toEqual(["a.md", "b.md", "c.md"]);
+  });
+
   it("includes an image inside a link", () => {
     expect(found("[![a](c.svg)](d.md)").map(([written]) => written).sort()).toEqual(["c.svg", "d.md"]);
   });
@@ -44,6 +66,8 @@ describe("the addresses in a document", () => {
     "<!-- [a](b.md) -->",
     "<div>\n<!-- <img src='a.png'> -->\n</div>",
     "\\[a](b.md)",
+    "Write to jo@example.com or <jo@example.com>, or see www.example.com",
+    '<img alt="use src=foo.md here" title=\' href="b.md"\'>',
     "[a](#part)",
     "[a]()",
   ])("has none in %j", (text) => {

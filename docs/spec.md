@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, catching up with a changed document, organizing documents and folders, keeping links working, installing the app from the browser, and the user guide are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, catching up with a changed document, organizing documents and folders, keeping links working, adding the web app to a home screen, and the user guide are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -229,7 +229,7 @@ The actions are behind **Rename, move or delete** on the open document. They are
 
 Rename and Move take the newest version of the document along, even if someone else just changed it. Delete works only on the version the person sees. If the document changed after they opened it, the app says so, shows the newest version and deletes nothing.
 
-If the connection drops before the answer to an action arrives, the action may have worked. When the person tries again and it had, the app says that it is done, and not that the item is missing.
+If the connection drops before the answer to an action arrives, the action may have worked. When the person tries again, the app looks at the repository. If the action had worked, it says that it is done, and not that the item is missing.
 
 ### 4.8 Folders
 
@@ -296,7 +296,7 @@ Browser                               Service                      GitHub
 - Svelte 5, TypeScript and CodeMirror 6, reusing code from version 0.1 where it fits. `node-diff3` compares versions of a document, in the browser. The editor loads when a person first edits. It is in a shadow root, where the content security policy allows its styles.
 - `@lezer/markdown`, which CodeMirror also uses, finds links and their exact places in a document's text. It loads when something moves or is deleted.
 - `marked` and DOMPurify render documents. Mermaid draws diagrams in the browser, and loads only when a document has one. Its license (MIT) and the notices for the code it includes are shipped with the app.
-- A web app manifest and icons make it installable. There is no service worker, so the browser keeps no documents for offline use. The only text it keeps is the person's own unpublished text (section 4.3).
+- A web app manifest and icons let people add the web app to a phone's home screen or a computer. This is not the desktop app (section 9). There is no service worker, so the browser keeps no documents for offline use. The only text it keeps is the person's own unpublished text (section 4.3).
 - The user guide is a page of its own, `/guide`. It can be read without signing in and is linked from the sign-in screen, the repository list and every repository. It opens in a new tab, so text being edited stays open.
 
 ### 5.2 Service
@@ -373,7 +373,7 @@ Requests:
 
 Browser:
 
-- A strict content security policy. Scripts, and the manifest for installing the app, load only from the app's own address.
+- A strict content security policy. Scripts, and the web app manifest, load only from the app's own address.
 - Rendered documents and diagrams are sanitized. Opening a document never contacts another site.
 - Links that open a new tab have no access to the app's window.
 

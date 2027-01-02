@@ -151,6 +151,11 @@ describe("links that cannot be worked out", () => {
 });
 
 describe("the documents that link to one", () => {
+  it("do not include one that links to a folder with the same name", () => {
+    const before = reading({ "docs/guide.md": "", "docs/guide/x.md": "", "docs/b.md": "[x](guide/)" });
+    expect(documentsLinkingTo(before, "docs/guide.md", "team/handbook")).toEqual([]);
+  });
+
   it("are found, without the document itself", () => {
     const texts = {
       "docs/a.md": "[me](a.md)",

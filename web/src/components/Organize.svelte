@@ -12,6 +12,7 @@
     ALREADY_DONE,
     contentsOf,
     folderNameProblem,
+    isDone,
     isInside,
     type Organized,
   } from "../lib/organize";
@@ -317,8 +318,9 @@
   /** For an earlier try that worked. */
   function whatWasDone(chosen: Action): Organized {
     const from = chosen === "create-folder" ? null : item.path;
-    const to = chosen.startsWith("delete") ? null : joinPath(from === null ? folder : item.folder, name.trim());
-    return { from, to, isFolder };
+    if (chosen.startsWith("delete")) return { from, to: null, isFolder };
+    if (chosen === "move-document") return { from, to: joinPath(folder, item.name), isFolder };
+    return { from, to: joinPath(from === null ? folder : item.folder, name.trim()), isFolder };
   }
 
   async function submit(event: SubmitEvent) {
@@ -331,15 +333,21 @@
     progress = "";
     const what = JSON.stringify([action, folder, name.trim()]);
     if (lost?.what !== what) lost = null;
+    const earlier = lost;
     sending = null;
     try {
       const [done, moved, links] = await perform(action);
       ondone(done, seen, moved, links);
     } catch (error) {
       if (!(error instanceof api.Problem)) throw error;
-      if (lost && error.code === ALREADY_DONE[action]) {
-        ondone(whatWasDone(action), seen, null, lost.prepared?.links ?? NO_LINKS);
-        return;
+      if (earlier && error.code === ALREADY_DONE[action]) {
+        const done = whatWasDone(action);
+        const now = await orElse(null, () => api.getTree(repository));
+        if (now && isDone(now, done)) {
+          // A document that the service did not recognize has changed since. Its new text is fetched.
+          const links = (isFolder && earlier.prepared?.links) || NO_LINKS;
+          return ondone(done, seen, isFolder ? null : "", links);
+        }
       }
       const moves = action.startsWith("rename") || action === "move-document";
       const mayHaveWorked = LOSES_ANSWER.includes(error.code) && (!moves || sending !== null);
