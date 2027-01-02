@@ -78,8 +78,8 @@ describe("settings at the top of a document", () => {
 
   it("stay fast with text made to be slow", () => {
     const start = performance.now();
-    render(`---\na: b\n${"#\n".repeat(20_000)}`);
-    render(`---\n${"#\n".repeat(20_000)}`);
+    render(`---\na: b\n${"#x\n".repeat(20_000)}`);
+    render(`---\n${"#x\n".repeat(20_000)}`);
     expect(performance.now() - start).toBeLessThan(5000);
   });
 });
