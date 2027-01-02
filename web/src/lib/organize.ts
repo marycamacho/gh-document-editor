@@ -1,5 +1,5 @@
 /** Renaming, moving and deleting documents and folders (spec sections 4.7 and 4.8). */
-import type { TreeAnswer } from "../../../shared/api";
+import type { ProblemCode, TreeAnswer } from "../../../shared/api";
 import { isPlainPath } from "../../../shared/paths";
 import { folderPaths, isDuplicatePath, joinPath } from "../../../src/lib/tree";
 import { NOT_IN_NAMES } from "./new-document";
@@ -18,6 +18,19 @@ export interface Organized {
   to: string | null;
   isFolder: boolean;
 }
+
+/**
+ * What the service says when the action is tried again after it worked, but its
+ * answer never arrived. There can be another reason, so isDone() has to agree.
+ */
+export const ALREADY_DONE: Record<Action, ProblemCode> = {
+  "rename-document": "document_not_found",
+  "move-document": "document_not_found",
+  "delete-document": "document_not_found",
+  "create-folder": "folder_name_taken",
+  "rename-folder": "folder_not_found",
+  "delete-folder": "folder_not_found",
+};
 
 export const isInside = (path: string, folder: string) => path.startsWith(`${folder}/`);
 
@@ -41,6 +54,13 @@ export function treeAfter(tree: TreeAnswer, { from, to, isFolder }: Organized): 
         ? tree.otherFiles
         : Object.fromEntries(counts.map(([folder, n]) => [pathAfter(folder, from, to), n])),
   };
+}
+
+/** Whether the repository is as it should be after the action. */
+export function isDone(tree: TreeAnswer, { from, to, isFolder }: Organized): boolean {
+  const has = (path: string) =>
+    isFolder ? contentsOf(tree, path) !== null : tree.documents.includes(path);
+  return (from === null || !has(from)) && (to === null || has(to));
 }
 
 export interface FolderContents {

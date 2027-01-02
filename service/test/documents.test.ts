@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChangeAnswer, ProblemAnswer, TreeAnswer } from "../../shared/api";
-import { type Answer, Browser, mockGitHub, tokenAnswer } from "./helpers";
+import { type Answer, APP_HEADERS, Browser, mockGitHub, tokenAnswer } from "./helpers";
 
 const NOT_FOUND: Answer = { json: { message: "Not Found" }, status: 404 };
 const TREE = "/repos/team/handbook/git/trees/refs%2Fheads%2Fmain?recursive=1";
@@ -16,6 +16,7 @@ let github: {
   commits: Answer;
   repository: Answer;
   push: boolean;
+  graphql: ((body: string) => Answer) | null;
 };
 let calls: string[];
 let logged: string[];
@@ -31,12 +32,13 @@ beforeEach(() => {
     commits: { json: [] },
     repository: { json: { default_branch: "main" } },
     push: true,
+    graphql: null,
   };
   logged = [];
   vi.spyOn(console, "error").mockImplementation((line: string) => void logged.push(line));
   ({ apiRequests: calls } = mockGitHub({
     tokens: [tokenAnswer(1)],
-    api: (request) => {
+    api: async (request) => {
       const url = new URL(request.url);
       const path = url.pathname + url.search;
       if (url.pathname === "/user/installations") {
@@ -55,6 +57,7 @@ beforeEach(() => {
       }
       if (url.pathname.startsWith("/repos/team/handbook/rules/")) return { json: [] };
       if (url.pathname === "/graphql") {
+        if (github.graphql) return github.graphql(await request.text());
         return { json: { data: { repository: { ref: { refUpdateRule: null } } } } };
       }
       if (path === TREE) return github.tree;
@@ -366,4 +369,70 @@ it("refuses a repository that is not in the person's list, without asking GitHub
     expect(await problemIn(response)).toBe("repository_not_found");
   }
   expect(calls.length).toBe(before);
+});
+
+describe("reading every document to find links", () => {
+  const FILES = "/api/files?repository=team/handbook";
+  const TEXTS = "/api/documents/read?repository=team/handbook";
+  const [A, B] = ["a".repeat(40), "b".repeat(40)] as const;
+  const ask = (browser: Browser, versions: unknown, path = TEXTS) =>
+    browser.request(path, { method: "POST", headers: APP_HEADERS, body: JSON.stringify({ versions }) });
+  const errorOf = async (response: Response) => (await response.json<ProblemAnswer>()).error;
+  async function signedIn() {
+    const browser = new Browser();
+    await browser.signIn();
+    await browser.request("/api/repositories");
+    return browser;
+  }
+
+  it("passes on GitHub's list of files, and its texts", async () => {
+    github.tree = tree(file("a.md"), file("b.png"));
+    const browser = await signedIn();
+    const files = await browser.request(FILES);
+    expect(files.headers.get("Content-Type")).toContain("application/json");
+    expect(files.headers.get("Cache-Control")).toBe("no-store");
+    expect(await files.json()).toEqual((github.tree as { json: unknown }).json);
+    const queries: { query: string; variables: unknown }[] = [];
+    const answer = { data: { repository: { t0: { text: "A" }, t1: null } } };
+    github.graphql = (body) => {
+      queries.push(JSON.parse(body) as (typeof queries)[0]);
+      return { json: answer };
+    };
+    expect(await (await ask(browser, [A, B])).json()).toEqual(answer);
+    expect(queries[0]!.variables).toEqual({ owner: "team", name: "handbook" });
+    expect(queries[0]!.query).toContain(`t0: object(oid: "${A}")`);
+    expect(queries[0]!.query).toContain(`t1: object(oid: "${B}")`);
+  });
+
+  it.each([[undefined], [[]], ["x"], [[1]], [["main"]], [[`${A}") { id } x: object(oid: "${B}`]], [Array(101).fill(A)]])(
+    "refuses to read %j",
+    async (versions) => {
+      const browser = await signedIn();
+      const before = calls.length;
+      expect(await errorOf(await ask(browser, versions))).toBe("document_not_found");
+      expect(calls).toHaveLength(before);
+    },
+  );
+
+  it("needs sign-in, and a repository in the person's list", async () => {
+    expect((await new Browser().request(FILES)).status).toBe(401);
+    expect((await ask(new Browser(), [A])).status).toBe(401);
+    const browser = await signedIn();
+    const before = calls.length;
+    const other = "repository=team/other";
+    expect(await errorOf(await browser.request(`/api/files?${other}`))).toBe("repository_not_found");
+    expect(await errorOf(await ask(browser, [A], `/api/documents/read?${other}`))).toBe("repository_not_found");
+    expect(calls).toHaveLength(before);
+  });
+
+  it("says when GitHub has trouble, or the person lost access", async () => {
+    const browser = await signedIn();
+    github.tree = { json: {}, status: 502 };
+    expect(await errorOf(await browser.request(FILES))).toBe("github_unavailable");
+    github.graphql = () => ({ json: {}, status: 429 });
+    expect(await errorOf(await ask(browser, [A]))).toBe("github_rate_limited");
+    github.tree = NOT_FOUND;
+    github.repository = NOT_FOUND;
+    expect(await errorOf(await browser.request(FILES))).toBe("repository_not_found");
+  });
 });

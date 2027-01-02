@@ -24,7 +24,8 @@ function outside(address: string): Target | null {
   }
 }
 
-function decoded(text: string): string {
+/** Without percent signs, or as it is if they are not right. */
+export function decoded(text: string): string {
   try {
     return decodeURIComponent(text);
   } catch {
@@ -33,7 +34,7 @@ function decoded(text: string): string {
 }
 
 /** The path a relative address means, or null if it leads out of the repository. */
-function pathFrom(source: string, relative: string): string | null {
+export function pathFrom(source: string, relative: string): string | null {
   const parts = relative.startsWith("/") ? [] : source.split("/").slice(0, -1);
   for (const part of relative.split("/")) {
     if (part === "..") {

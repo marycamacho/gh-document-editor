@@ -10,8 +10,10 @@
   import { rememberRepository } from "../lib/last-repository";
   import { endNotice, orElse } from "../lib/notice";
   import { claim, type Release } from "../lib/one-tab";
+  import type { LinkLeft, LinkPlan } from "../lib/move-links";
   import { type Action, type Organized, pathAfter, treeAfter } from "../lib/organize";
   import { beingEdited, whoSince } from "../lib/people";
+  import { RepositoryText } from "../lib/repository-text";
   import { REPOSITORY_LIST, routeTo } from "../lib/route";
   import { decodeText, type DocumentText, encodeText, versionOf } from "../lib/text";
   import ConfirmDialog from "./ConfirmDialog.svelte";
@@ -19,6 +21,7 @@
   import DocumentTree from "./DocumentTree.svelte";
   import DocumentView from "./DocumentView.svelte";
   import LeaveDialog from "./LeaveDialog.svelte";
+  import LinksLeft from "./LinksLeft.svelte";
   import NewDocument from "./NewDocument.svelte";
   import Organize from "./Organize.svelte";
   import UnsavedChanges from "./UnsavedChanges.svelte";
@@ -103,6 +106,10 @@
   let newsThere = "";
   /** The document or folder that the person is renaming, moving or deleting, or a new folder. */
   let organizing = $state.raw<{ path: string; isFolder: boolean; start: Action | null } | null>(null);
+  // svelte-ignore state_referenced_locally: this screen is made again for another repository
+  const repositoryText = new RepositoryText(repository);
+  /** Links that the last move could not update. */
+  let linksLeft = $state.raw<LinkLeft[]>([]);
   /** The document on the screen, as it was fetched. */
   let shown: { path: string; content: Uint8Array } | null = null;
   /** Goes up to fetch the document on the screen again. */
@@ -400,12 +407,20 @@
    * Shows the repository after an action, without waiting for GitHub to give it.
    * `version`: of a document that was moved.
    */
-  async function organized(done: Organized, before: TreeAnswer, version: string | null) {
+  async function organized(
+    done: Organized,
+    before: TreeAnswer,
+    version: string | null,
+    links: LinkPlan,
+  ) {
     const { from, to, isFolder } = done;
     organizing = null;
     if (!current) return;
     tree = treeAfter(before, done);
     news = saying(done);
+    const count = links.changed.length;
+    if (count) news += ` Links were updated in ${count} ${count === 1 ? "document" : "documents"}.`;
+    linksLeft = links.left;
     if (isFolder && to !== null) {
       if (from !== null) for (const folder of [...openFolders]) openFolders.add(pathAfter(folder, from, to));
       openFoldersAbove(to);
@@ -414,8 +429,14 @@
     const at = path;
     if (!at || from === null) return;
     const next = to === null ? null : pathAfter(at, from, to);
+    const updated = links.changed.find((c) => c.path === next);
+    if (updated && next === at) published = { path: at, content: new TextEncoder().encode(updated.text) };
     if (to === null ? at !== from : next === at) return;
-    const seen = shown?.path === at ? shown.content : null;
+    const seen = updated
+      ? new TextEncoder().encode(updated.text)
+      : shown?.path === at
+        ? shown.content
+        : null;
     // GitHub can take a moment to give the document at its new address. Not if
     // it was someone else's newer version that moved.
     const same = seen && (version === null || (await versionOf(seen)) === version);
@@ -536,6 +557,8 @@
   <a class="back" href={REPOSITORY_LIST}>Repositories</a>
   <h1>{repository}</h1>
   {#if tree?.repository.access === "read"}<span class="badge">Read-only</span>{/if}
+  <!-- In a new tab, so that text being edited stays open. -->
+  <a class="guide" href="/guide" target="_blank" rel="noopener">Guide</a>
 </header>
 
 {#if problem}
@@ -652,6 +675,7 @@
       {folders}
       unsaved={unpublished}
       version={() => versionOf(shown!.content)}
+      read={repositoryText.read}
       {handled}
       onreadonly={() => {
         organizing = null;
@@ -663,6 +687,10 @@
       onclose={() => (organizing = null)}
     />
   {/key}
+{/if}
+
+{#if linksLeft.length}
+  <LinksLeft links={linksLeft} onclose={() => (linksLeft = [])} />
 {/if}
 
 {#if leavingName}
@@ -688,6 +716,10 @@
     margin: 0;
     font-size: 1rem;
     overflow-wrap: anywhere;
+  }
+
+  header .guide {
+    margin-left: auto;
   }
 
   .back,

@@ -23,6 +23,9 @@ vi.mock("./lib/api", async (original) => ({
   createFolder: vi.fn(),
   renameFolder: vi.fn(),
   deleteFolder: vi.fn(),
+  getFiles: vi.fn(),
+  readTexts: vi.fn(),
+  storeTexts: vi.fn(),
 }));
 
 /** Stands in for the text editor, which needs a real browser. */
@@ -179,15 +182,34 @@ beforeEach(() => {
   vi.mocked(api.getEditing).mockReset().mockResolvedValue([]);
   vi.mocked(api.startEditing).mockReset().mockResolvedValue({ others: [], alreadyEditing: false });
   vi.mocked(api.stopEditing).mockReset().mockResolvedValue(undefined);
-  vi.mocked(api.moveDocument).mockReset().mockImplementation(async (_, path, to) => {
-    const text = documents[path]!;
+  // Like the service: the stored texts take the place of the old ones.
+  const stored = new Map<string, string>();
+  vi.mocked(api.storeTexts).mockReset().mockImplementation(async (_, texts) => {
+    for (const text of texts) stored.set(await version(text), text);
+  });
+  vi.mocked(api.moveDocument).mockReset().mockImplementation(async (_, path, to, _base, links) => {
+    documents[to] = documents[path]!;
     delete documents[path];
-    documents[to] = text;
-    return { version: await version(text) };
+    for (const changed of links.documents) documents[changed.path] = stored.get(changed.version)!;
+    return { version: await version(documents[to]) };
   });
   for (const action of [api.deleteDocument, api.createFolder, api.renameFolder, api.deleteFolder]) {
     vi.mocked(action).mockReset().mockResolvedValue(undefined);
   }
+  vi.mocked(api.getFiles).mockReset().mockImplementation(async () => ({
+    sha: JSON.stringify(documents),
+    tree: await Promise.all(
+      Object.entries(documents).map(async ([path, text]) => ({
+        path, mode: "100644", type: "blob" as const, sha: await version(text), size: text.length,
+      })),
+    ),
+    truncated: false,
+  }));
+  vi.mocked(api.readTexts).mockReset().mockImplementation(async (_, versions) => {
+    const all = Object.values(documents);
+    const known = await Promise.all(all.map(version));
+    return versions.map((v) => all[known.indexOf(v)] ?? null);
+  });
   vi.mocked(api.publish).mockReset().mockImplementation(async (_, path, text) => {
     documents[path] = text;
     return { version: await version(text) } as never;
@@ -1332,6 +1354,7 @@ describe("renaming, moving and deleting", () => {
     await dialogCloses();
     expect(api.moveDocument).toHaveBeenCalledWith(
       REPOSITORY, "docs/guide.md", "docs/manual.md", await version("Guide\n"),
+      { seen: expect.any(String), documents: [] },
     );
     await vi.waitFor(() => expect(location.hash).toBe(`${HOME}/docs/manual.md`));
     await shows("The document is now named manual.md.");
@@ -1450,7 +1473,9 @@ describe("renaming, moving and deleting", () => {
     await fill("input", "manual");
     await tapIn("Rename");
     await shows("The folder is now named manual.");
-    expect(api.renameFolder).toHaveBeenCalledWith(REPOSITORY, "docs", "manual");
+    expect(api.renameFolder).toHaveBeenCalledWith(REPOSITORY, "docs", "manual", {
+      seen: expect.any(String), documents: [],
+    });
     await vi.waitFor(() => expect(location.hash).toBe(`${HOME}/manual/guide.md`));
     expect(treeNames()).toEqual(["manual", "b.md", "guide.md", "new.md", "a.md"]);
     expect(document.querySelector(".document")?.textContent).toContain("Guide");
@@ -1570,5 +1595,218 @@ describe("renaming, moving and deleting", () => {
     await inDialog("GitHub is not responding.");
     await tapIn("Create folder");
     await shows("The folder plans was created.");
+  });
+
+  describe("with links", () => {
+    const LINKED = "[a](../a.md)\n";
+    beforeEach(() => {
+      documents = { "a.md": "See [the guide](docs/guide.md)\n", "docs/guide.md": LINKED, "docs/b.md": "B\n" };
+    });
+    async function moveToTop() {
+      await open(GUIDE);
+      await tap(MORE);
+      await tapIn("Move");
+      await fill("select", "");
+      await tapIn("Move");
+    }
+
+    it("updates them in the same change, and shows the document with its new links", async () => {
+      await moveToTop();
+      await shows("The document is now in the top level. Links were updated in 2 documents.");
+      const [a, guide] = ["See [the guide](guide.md)\n", "[a](a.md)\n"];
+      expect(api.storeTexts).toHaveBeenCalledExactlyOnceWith(REPOSITORY, [a, guide]);
+      expect(api.moveDocument).toHaveBeenCalledExactlyOnceWith(
+        REPOSITORY, "docs/guide.md", "guide.md", await version(LINKED),
+        {
+          seen: expect.any(String),
+          documents: [
+            { path: "a.md", version: await version(a), executable: false },
+            { path: "guide.md", version: await version(guide), executable: false },
+          ],
+        },
+      );
+      await vi.waitFor(() => expect(location.hash).toBe(`${HOME}/guide.md`));
+      await vi.waitFor(() =>
+        expect(document.querySelector(".document a")?.getAttribute("href")).toBe(A),
+      );
+    });
+
+    it("shows the new links in an open document that did not move", async () => {
+      await open(A);
+      await shows("See the guide");
+      await folderMenu("docs");
+      await tapIn("Rename");
+      await fill("input", "manual");
+      await tapIn("Rename");
+      await shows("The folder is now named manual. Links were updated in 1 document.");
+      await vi.waitFor(() =>
+        expect(document.querySelector(".document a")?.getAttribute("href")).toBe(`${HOME}/manual/guide.md`),
+      );
+    });
+
+    it("lists those it could not work out", async () => {
+      documents["docs/guide.md"] = "[x](gone.md)\n";
+      await moveToTop();
+      await shows("Some links were not updated");
+      expect(dialog()?.textContent).toContain("guide.md");
+      expect(dialog()?.textContent).toContain("gone.md");
+      await tapIn("Close");
+      await dialogCloses();
+    });
+
+    it("starts again when someone else saved something in between", async () => {
+      vi.mocked(api.moveDocument).mockImplementationOnce(() => {
+        documents["new.md"] = "[g](docs/guide.md)\n";
+        return Promise.reject(new api.Problem("Changed.", "repository_changed"));
+      });
+      await moveToTop();
+      await vi.waitFor(() => expect(page()).toContain("Links were updated in 3 documents."), 5000);
+      // Only the new document is read the second time.
+      expect(vi.mocked(api.readTexts).mock.calls.map(([, versions]) => versions.length)).toEqual([3, 1]);
+    });
+
+    it("changes nothing when the documents cannot be read", async () => {
+      vi.mocked(api.readTexts).mockRejectedValue(new api.Problem("No connection.", "no_connection"));
+      await moveToTop();
+      await inDialog("No connection.");
+      expect(api.moveDocument).not.toHaveBeenCalled();
+    });
+
+    it("lists the documents that link to one before it is deleted", async () => {
+      await open(GUIDE);
+      await tap(MORE);
+      await tapIn("Delete");
+      await inDialog("This document links to it. The links will stop working: a.md");
+      expect(api.storeTexts).not.toHaveBeenCalled();
+      await tapIn("Delete");
+      await shows("docs/guide.md was deleted.");
+    });
+
+    it("says when the repository is too large to look for them", async () => {
+      const repository = { owner: "team", name: "handbook", access: "write" as const };
+      vi.mocked(api.getTree).mockResolvedValue({
+        repository, documents: Object.keys(documents), folders: [], otherFiles: {}, complete: false,
+      });
+      await open(GUIDE);
+      await tap(MORE);
+      await tapIn("Rename");
+      await inDialog("too large for Wordwell to look for links");
+      await fill("input", "manual.md");
+      await tapIn("Rename");
+      await shows("The document is now named manual.md.");
+      expect(api.getFiles).not.toHaveBeenCalled();
+      expect(vi.mocked(api.moveDocument).mock.calls[0]![4]).toEqual({ seen: null, documents: [] });
+    });
+  });
+
+  describe("tried again after the answer was lost", () => {
+    const LOST = new api.Problem("Cannot connect.", "no_connection");
+    const GONE = new api.Problem("This is no longer here.", "document_not_found");
+    const NO_FOLDER = new api.Problem("This is no longer here.", "folder_not_found");
+
+    it("says that the document was deleted, when it was", async () => {
+      vi.mocked(api.deleteDocument).mockRejectedValueOnce(LOST).mockRejectedValueOnce(GONE);
+      await open(GUIDE);
+      await tap(MORE);
+      await tapIn("Delete");
+      await tapIn("Delete");
+      await inDialog("Cannot connect.");
+      delete documents["docs/guide.md"];
+      await tapIn("Delete");
+      await shows("docs/guide.md was deleted.");
+      expect(page()).not.toContain("no longer here");
+    });
+
+    it("says that the folder was renamed, when it was", async () => {
+      documents["a.md"] = "[g](docs/guide.md)\n";
+      vi.mocked(api.renameFolder).mockRejectedValueOnce(LOST).mockRejectedValueOnce(NO_FOLDER);
+      await open(HOME);
+      await folderMenu("docs");
+      await tapIn("Rename");
+      await fill("input", "manual");
+      await tapIn("Rename");
+      await inDialog("Cannot connect.");
+      documents = { "a.md": "[g](manual/guide.md)\n", "manual/guide.md": "Guide\n", "manual/b.md": "B\n" };
+      await tapIn("Rename");
+      await shows("The folder is now named manual. Links were updated in 1 document.");
+    });
+
+    it("does not say that the folder was renamed when someone else took it away", async () => {
+      vi.mocked(api.renameFolder).mockRejectedValueOnce(LOST).mockRejectedValueOnce(NO_FOLDER);
+      await open(HOME);
+      await folderMenu("docs");
+      await tapIn("Rename");
+      await fill("input", "manual");
+      await tapIn("Rename");
+      await inDialog("Cannot connect.");
+      documents = { "a.md": "A\n", "other/guide.md": "Guide\n" };
+      await tapIn("Rename");
+      await inDialog("no longer here");
+      expect(page()).not.toContain("is now named");
+    });
+
+    it("says that the document was moved, and shows it, when someone has edited it since", async () => {
+      vi.mocked(api.moveDocument).mockRejectedValueOnce(LOST).mockRejectedValueOnce(GONE);
+      await open(GUIDE);
+      await tap(MORE);
+      await tapIn("Move");
+      await fill("select", "");
+      await tapIn("Move");
+      await inDialog("Cannot connect.");
+      documents = { "a.md": "A\n", "docs/b.md": "B\n", "guide.md": "Theirs\n" };
+      await tapIn("Move");
+      await shows("The document is now in the top level.");
+      await shows("Theirs");
+    });
+
+    it("says that the folder was created, when it was", async () => {
+      vi.mocked(api.createFolder)
+        .mockRejectedValueOnce(LOST)
+        .mockRejectedValueOnce(new api.Problem("In use.", "folder_name_taken"));
+      await open(HOME);
+      await tap("New folder");
+      await fill("input", "plans");
+      await tapIn("Create folder");
+      await inDialog("Cannot connect.");
+      folders = ["plans"];
+      await tapIn("Create folder");
+      await shows("The folder plans was created.");
+    });
+
+    it("does not say that the folder was created when a hidden file has its name", async () => {
+      vi.mocked(api.createFolder)
+        .mockRejectedValueOnce(LOST)
+        .mockRejectedValueOnce(new api.Problem("In use.", "folder_name_taken"));
+      await open(HOME);
+      await tap("New folder");
+      await fill("input", "plans");
+      await tapIn("Create folder");
+      await inDialog("Cannot connect.");
+      await tapIn("Create folder");
+      await inDialog("In use.");
+      expect(page()).not.toContain("was created");
+    });
+
+    it("says that it is gone when the first try was never sent", async () => {
+      vi.mocked(api.readTexts).mockRejectedValueOnce(LOST);
+      vi.mocked(api.renameFolder).mockRejectedValue(NO_FOLDER);
+      await open(HOME);
+      await folderMenu("docs");
+      await tapIn("Rename");
+      await fill("input", "manual");
+      await tapIn("Rename");
+      await inDialog("Cannot connect.");
+      await tapIn("Rename");
+      await inDialog("no longer here");
+    });
+
+    it("says that it is gone when it was not tried before", async () => {
+      vi.mocked(api.deleteDocument).mockRejectedValue(GONE);
+      await open(GUIDE);
+      await tap(MORE);
+      await tapIn("Delete");
+      await tapIn("Delete");
+      await inDialog("no longer here");
+    });
   });
 });

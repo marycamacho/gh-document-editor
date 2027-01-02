@@ -1,0 +1,61 @@
+main {
+  box-sizing: border-box;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem 1.25rem 4rem;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+
+h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+
+h2 {
+  margin-top: 2.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 1.375rem;
+}
+
+h3 {
+  margin-top: 1.75rem;
+  font-size: 1.125rem;
+}
+
+nav ul {
+  padding: 0;
+  list-style: none;
+}
+
+nav li a,
+.open {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+li {
+  margin: 0.35rem 0;
+}
+
+nav li {
+  margin: 0;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+code {
+  overflow-wrap: anywhere;
+}

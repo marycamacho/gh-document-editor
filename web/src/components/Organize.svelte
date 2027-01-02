@@ -1,20 +1,24 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
-  import type { EditorView, TreeAnswer } from "../../../shared/api";
+  import type { EditorView, LinkChanges, TreeAnswer } from "../../../shared/api";
   import { folderOf, nameOf } from "../../../shared/paths";
   import { isDuplicatePath, joinPath } from "../../../src/lib/tree";
   import * as api from "../lib/api";
+  import { documentsLinkingTo, type LinkPlan, planMove } from "../lib/move-links";
   import { nameProblem } from "../lib/new-document";
   import { orElse } from "../lib/notice";
   import {
     type Action,
+    ALREADY_DONE,
     contentsOf,
     folderNameProblem,
+    isDone,
     isInside,
     type Organized,
   } from "../lib/organize";
   import { whoSince } from "../lib/people";
   import { messageForOwner, refusalFrom, whoToContact } from "../lib/refusal";
+  import { type Read, storeNewTexts } from "../lib/repository-text";
   import CopyButton from "./CopyButton.svelte";
 
   let {
@@ -26,6 +30,7 @@
     folders,
     unsaved,
     version,
+    read,
     handled,
     onreadonly,
     onstale,
@@ -45,16 +50,26 @@
     unsaved: ReadonlySet<string>;
     /** The version of the document that the person sees. */
     version: () => Promise<string>;
+    /** Reads every document, to find the links in them. */
+    read: Read;
     /** Deals with a problem that is about more than this item, and says whether it did. */
     handled: (error: api.Problem) => boolean;
     /** The person can no longer change the repository. */
     onreadonly: () => void;
     /** The repository is not as it is shown. */
     onstale: () => void;
-    /** `tree`: the one that the change was made to. `version`: of a moved document. */
-    ondone: (done: Organized, tree: TreeAnswer, version: string | null) => void;
+    /**
+     * `tree`: the one that the change was made to. `version`: of a moved document.
+     * `links`: what happened to links.
+     */
+    ondone: (done: Organized, tree: TreeAnswer, version: string | null, links: LinkPlan) => void;
     onclose: () => void;
   } = $props();
+
+  const NO_LINKS: LinkPlan = { changed: [], left: [] };
+  /** How often to start again because someone else saved something in between. */
+  const TRIES = 5;
+  const WAIT_MS = 1000;
 
   const CHOICES: Record<"document" | "folder", [Action, string][]> = {
     document: [
@@ -83,6 +98,10 @@
   /** The tree from GitHub when the action started. */
   // svelte-ignore state_referenced_locally
   let seen = $state.raw(tree);
+  /** How far reading the documents is, or "". */
+  let progress = $state("");
+  /** The documents that link to the one to delete. */
+  let linking = $state.raw<string[]>([]);
   let others = $state.raw<EditorView[]>([]);
   // svelte-ignore state_referenced_locally
   let name = $state(start === "create-folder" ? "" : item.name);
@@ -173,6 +192,11 @@
       : "",
   );
 
+  const showProgress = (done: number, all: number) => {
+    const number = new Intl.NumberFormat("en");
+    progress = all ? `Looking for links: ${number.format(done)} of ${number.format(all)} documents read` : "";
+  };
+
   /** Checks with GitHub that the person can still publish, and what the item is like now. */
   async function begin(next: Action) {
     action = next;
@@ -193,6 +217,11 @@
       // GitHub can be a moment behind what this person just did.
       if (fresh && contentsOf(fresh, item.path)) seen = fresh;
       others = editors.filter((e) => e.path === item.path || isInside(e.path, item.path));
+      if (next === "delete-document" && seen.complete) {
+        const reading = await read(showProgress);
+        if (closed) return;
+        linking = reading ? documentsLinkingTo(reading, item.path, repository) : [];
+      }
       if (next === "move-document") folder = otherFolders[0] ?? "";
       step = "asking";
       await tick();
@@ -209,33 +238,89 @@
     }
   }
 
+  /** A move with its links, ready to be sent. */
+  interface Prepared {
+    base: string;
+    links: LinkPlan;
+    send: LinkChanges;
+  }
+  async function prepare(from: string, to: string): Promise<Prepared> {
+    const reading = seen.complete ? await read(showProgress) : null;
+    // A document that was not found is gone, and the service says so.
+    const found = reading?.documents.find((d) => d.path === from)?.version;
+    const base = found ?? (isFolder ? "" : await version());
+    if (!reading) return { base, links: NO_LINKS, send: { seen: null, documents: [] } };
+    const links = planMove(reading, { from, to }, repository);
+    const documents = await storeNewTexts(repository, links.changed);
+    return { base, links, send: { seen: reading.seen, documents } };
+  }
+
+  /** The last try, if its answer never arrived. It may have worked. */
+  let lost: { what: string; prepared: Prepared | null } | null = null;
+  /** The move that is being published, and not one that is still being prepared. */
+  let sending: Prepared | null = null;
+  const LOSES_ANSWER = ["no_connection", "github_unavailable"];
+
+  /** Moves something and its links together, as the repository is at that moment. */
+  async function move<T>(from: string, to: string, publish: (prepared: Prepared) => Promise<T>) {
+    // The same again after a lost answer, so that it is not done twice.
+    let prepared = lost?.prepared ?? (await prepare(from, to));
+    for (let attempt = 1; ; attempt++) {
+      sending = prepared;
+      try {
+        return { answer: await publish(prepared), links: prepared.links };
+      } catch (error) {
+        const changed = error instanceof api.Problem && error.code === "repository_changed";
+        if (!changed || attempt === TRIES) throw error;
+        // So it was not done, now or before.
+        sending = null;
+        lost = null;
+      }
+      // Right after a change, GitHub can still give the files from before it.
+      await new Promise((resolve) => setTimeout(resolve, WAIT_MS));
+      prepared = await prepare(from, to);
+    }
+  }
+
   /** Does it. Returns what changed. */
-  async function perform(chosen: Action): Promise<[Organized, string | null]> {
+  async function perform(chosen: Action): Promise<[Organized, string | null, LinkPlan]> {
     const from = item.path;
     switch (chosen) {
       case "rename-document":
       case "move-document": {
         const to = chosen === "move-document" ? joinPath(folder, item.name) : joinPath(item.folder, name.trim());
-        const moved = await api.moveDocument(repository, from, to, await version());
-        return [{ from, to, isFolder: false }, moved.version];
+        const { answer, links } = await move(from, to, ({ base, send }) =>
+          api.moveDocument(repository, from, to, base, send),
+        );
+        return [{ from, to, isFolder: false }, answer.version, links];
       }
       case "delete-document":
         await api.deleteDocument(repository, from, await version());
-        return [{ from, to: null, isFolder: false }, null];
+        return [{ from, to: null, isFolder: false }, null, NO_LINKS];
       case "create-folder": {
         const to = joinPath(folder, name.trim());
         await api.createFolder(repository, to);
-        return [{ from: null, to, isFolder: true }, null];
+        return [{ from: null, to, isFolder: true }, null, NO_LINKS];
       }
       case "rename-folder": {
         const to = joinPath(item.folder, name.trim());
-        await api.renameFolder(repository, from, to);
-        return [{ from, to, isFolder: true }, null];
+        const { links } = await move(from, to, ({ send }) =>
+          api.renameFolder(repository, from, to, send),
+        );
+        return [{ from, to, isFolder: true }, null, links];
       }
       case "delete-folder":
         await api.deleteFolder(repository, from);
-        return [{ from, to: null, isFolder: true }, null];
+        return [{ from, to: null, isFolder: true }, null, NO_LINKS];
     }
+  }
+
+  /** For an earlier try that worked. */
+  function whatWasDone(chosen: Action): Organized {
+    const from = chosen === "create-folder" ? null : item.path;
+    if (chosen.startsWith("delete")) return { from, to: null, isFolder };
+    if (chosen === "move-document") return { from, to: joinPath(folder, item.name), isFolder };
+    return { from, to: joinPath(from === null ? folder : item.folder, name.trim()), isFolder };
   }
 
   async function submit(event: SubmitEvent) {
@@ -245,11 +330,28 @@
     problem = "";
     if (wrong) return;
     step = "working";
+    progress = "";
+    const what = JSON.stringify([action, folder, name.trim()]);
+    if (lost?.what !== what) lost = null;
+    const earlier = lost;
+    sending = null;
     try {
-      const [done, moved] = await perform(action);
-      ondone(done, seen, moved);
+      const [done, moved, links] = await perform(action);
+      ondone(done, seen, moved, links);
     } catch (error) {
       if (!(error instanceof api.Problem)) throw error;
+      if (earlier && error.code === ALREADY_DONE[action]) {
+        const done = whatWasDone(action);
+        const now = await orElse(null, () => api.getTree(repository));
+        if (now && isDone(now, done)) {
+          // A document that the service did not recognize has changed since. Its new text is fetched.
+          const links = (isFolder && earlier.prepared?.links) || NO_LINKS;
+          return ondone(done, seen, isFolder ? null : "", links);
+        }
+      }
+      const moves = action.startsWith("rename") || action === "move-document";
+      const mayHaveWorked = LOSES_ANSWER.includes(error.code) && (!moves || sending !== null);
+      lost = mayHaveWorked ? { what, prepared: sending } : null;
       step = "asking";
       const refusal = refusalFrom(error.code, error.refusal);
       if (error.refusal && refusal) {
@@ -318,7 +420,7 @@
       <button class="button secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
     </div>
   {:else if step === "checking"}
-    <p role="status">Checking with GitHub…</p>
+    <p role="status">{progress || "Checking with GitHub…"}</p>
     <div class="actions">
       <button class="button secondary" type="button" onclick={() => dialog.close()}>Cancel</button>
     </div>
@@ -371,8 +473,27 @@
           <p>
             {item.path} will be deleted for everyone. The owner of the repository can restore it on GitHub.
           </p>
+          {#if linking.length}
+            <p>
+              {linking.length === 1 ? "This document links" : "These documents link"} to it. The links
+              will stop working:
+            </p>
+            <ul class="documents">
+              {#each linking as document (document)}<li>{document}</li>{/each}
+            </ul>
+          {/if}
         {:else}
           <p>{item.path} is empty. It will be deleted for everyone.</p>
+        {/if}
+        {#if !seen.complete && action !== "create-folder" && action !== "delete-folder"}
+          <p>
+            This repository is too large for Wordwell to look for links.
+            {#if action === "delete-document"}
+              Links to this document will stop working.
+            {:else}
+              Links to what you move, and links inside it, can stop working.
+            {/if}
+          </p>
         {/if}
         {#if others.length}
           <div class="notice">
@@ -388,6 +509,7 @@
             <p>{MOVES_ALONG}</p>
           </div>
         {/if}
+        {#if step === "working" && progress}<p role="status">{progress}</p>{/if}
         <p id="organize-problem" role="alert">{problem || (tried && wrong ? wrong : "")}</p>
       {/if}
       <div class="actions">
@@ -434,6 +556,12 @@
   }
 
   .notice ul {
+    padding-left: 1.25rem;
+  }
+
+  .documents {
+    max-height: 30dvh;
+    overflow-y: auto;
     padding-left: 1.25rem;
   }
 

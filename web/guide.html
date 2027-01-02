@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#ffffff" />
+    <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>How to use Wordwell</title>
+    <link rel="stylesheet" href="/src/app.css" />
+    <link rel="stylesheet" href="/src/guide.css" />
+  </head>
+  <!-- Words in <b> are the app's own labels. A test checks that the app still has them.
+       <b class="other"> is for labels in GitHub, a browser or a phone. -->
+  <body>
+    <main>
+      <a class="open" href="/">Open Wordwell</a>
+      <h1>How to use Wordwell</h1>
+      <p>
+        Wordwell is for reading, writing and organizing documents that a team keeps on GitHub. You
+        need a GitHub account. You do not need to know how GitHub works.
+      </p>
+      <p>A <em>repository</em> is the place on GitHub where a team keeps its documents.</p>
+
+      <nav aria-label="In this guide">
+        <ul>
+          <li><a href="#start">Sign in and open a repository</a></li>
+          <li><a href="#read">Find and read a document</a></li>
+          <li><a href="#edit">Edit and save a document</a></li>
+          <li><a href="#create">Create a document</a></li>
+          <li><a href="#together">When someone else is editing too</a></li>
+          <li><a href="#organize">Rename, move and delete</a></li>
+          <li><a href="#links">Links when something moves</a></li>
+          <li><a href="#problems">When your changes could not be saved</a></li>
+          <li><a href="#read-only">What “Read-only” means</a></li>
+          <li><a href="#install">Put Wordwell on your phone or computer</a></li>
+          <li><a href="#add">Add a repository (for owners and admins)</a></li>
+        </ul>
+      </nav>
+
+      <section id="start">
+        <h2>Sign in and open a repository</h2>
+        <ol>
+          <li>Tap <b>Sign in with GitHub</b>. The first time, GitHub asks you to approve Wordwell.</li>
+          <li>Under <b>Your repositories</b>, tap the one you want to open.</li>
+        </ol>
+        <p>
+          You stay signed in for 30 days after you last used Wordwell. Next time, it opens the last
+          repository you used. To go to another one, tap <b>Repositories</b> at the top.
+        </p>
+        <p>
+          If a repository is missing, tap <b>Refresh</b>. If it is still missing, either it has not
+          been <a href="#add">added to Wordwell</a>, or you cannot open it on GitHub. An owner or
+          admin of the repository can help with both.
+        </p>
+      </section>
+
+      <section id="read">
+        <h2>Find and read a document</h2>
+        <p>
+          Documents are in folders. Tap a folder to open it, and tap a document to read it. To find
+          one by its name, type part of the name in <b>Find a document</b>.
+        </p>
+        <p>
+          On a phone, tap <b>All documents</b> to go back to the folders. Wordwell does not show
+          images yet. It shows their description instead.
+        </p>
+      </section>
+
+      <section id="edit">
+        <h2>Edit and save a document</h2>
+        <ol>
+          <li>Open the document and tap <b>Edit</b>.</li>
+          <li>Type your changes. <b>Preview</b> shows how the document will look, and <b>Write</b> brings you back to the text.</li>
+          <li>Tap <b>Save</b>, or press Ctrl+S, or Command+S on a Mac.</li>
+          <li>Tap <b>Close</b> when you are done.</li>
+        </ol>
+        <p>
+          <strong>When you save, everyone who can open the repository sees the new version right
+          away.</strong> There is no separate step to publish it.
+        </p>
+        <p><b>Find and replace</b> helps you change a word in many places.</p>
+
+        <h3>Changes you have not saved</h3>
+        <p>
+          Wordwell keeps a copy of what you type, in the browser you are using. If the browser
+          closes or the connection drops, open Wordwell again in the same browser and tap
+          <b>Continue editing</b>.
+        </p>
+        <p>
+          The copy is only in that browser. You cannot see it on another device, and a browser can
+          delete it if you do not use Wordwell for a while. Signing out deletes it too, after asking
+          you. Save work that you want to keep.
+        </p>
+        <p>You can keep typing while you are offline. Save when you are connected again.</p>
+
+        <h3>How to format text</h3>
+        <table>
+          <thead>
+            <tr><th scope="col">Type this</th><th scope="col">To get</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code># Title</code></td><td>A large heading. Use <code>##</code> for a smaller one</td></tr>
+            <tr><td><code>**bold**</code></td><td>Bold text</td></tr>
+            <tr><td><code>- first item</code></td><td>A list. Put each item on its own line</td></tr>
+            <tr><td><code>1. first step</code></td><td>A numbered list</td></tr>
+            <tr><td><code>[our plan](plan.md)</code></td><td>A link to another document in the same folder</td></tr>
+          </tbody>
+        </table>
+        <p>Leave an empty line between paragraphs.</p>
+      </section>
+
+      <section id="create">
+        <h2>Create a document</h2>
+        <ol>
+          <li>Tap <b>New document</b>.</li>
+          <li>Give it a title and choose a folder. Wordwell makes the file name from the title. You can change it.</li>
+          <li>Tap <b>Start writing</b>.</li>
+          <li>Tap <b>Save</b>. Other people can see the document after you save it for the first time.</li>
+        </ol>
+      </section>
+
+      <section id="together">
+        <h2>When someone else is editing too</h2>
+        <p>
+          Wordwell shows <b>Being edited by</b> and a name when someone else is editing a document.
+          You can still edit it. Nobody's text is replaced without them seeing it.
+        </p>
+        <p>
+          If someone saved the document after you started, Wordwell says
+          <b>This document changed while you were away</b>. Your changes are safe. Tap
+          <b>Update my copy</b> to put your changes into the newest version:
+        </p>
+        <ul>
+          <li>If you changed different places, you get both changes.</li>
+          <li>
+            If you changed the same place, you see both versions and choose: yours, the other
+            person's, or both.
+          </li>
+        </ul>
+        <p>Then read the document and tap <b>Save</b>. Nothing is saved until you do.</p>
+      </section>
+
+      <section id="organize">
+        <h2>Rename, move and delete</h2>
+        <h3>Documents</h3>
+        <p>
+          Open the document and tap <b>Rename, move or delete</b>. If you have changes to it that are
+          not saved, save or delete them first.
+        </p>
+        <p>
+          Before you delete a document, Wordwell lists the documents that link to it. Those links
+          will stop working. If you delete a document by mistake, the owner of the repository can
+          restore it on GitHub.
+        </p>
+        <h3>Folders</h3>
+        <ul>
+          <li>To create a folder, tap <b>New folder</b>.</li>
+          <li>To rename or delete one, tap <b>⋯</b> next to it. Renaming a folder keeps everything inside it.</li>
+          <li>You can delete a folder only when it is empty.</li>
+        </ul>
+        <p>
+          A folder can disappear when you move or delete the last document in it. Folders you create
+          in Wordwell stay.
+        </p>
+      </section>
+
+      <section id="links">
+        <h2>Links when something moves</h2>
+        <p>
+          When you rename or move a document or folder, Wordwell updates the links that would stop
+          working: the links and images inside what you moved, and the links to it in other
+          documents. It changes nothing else in those documents.
+        </p>
+        <p>
+          To find the links, Wordwell reads every document in the repository. In a large repository
+          this takes a few seconds the first time.
+        </p>
+        <p>
+          Some links cannot be worked out, for example a link that already led nowhere. Wordwell
+          leaves those as they are and lists them under <b>Some links were not updated</b>, so you
+          can check them. Tap <b>Copy the list</b> to keep it.
+        </p>
+      </section>
+
+      <section id="problems">
+        <h2>When your changes could not be saved</h2>
+        <p>Your text is safe. Wordwell keeps it in your browser, and you can keep working.</p>
+        <p>
+          If the problem can pass, such as a lost connection, tap <b>Try again</b> after a moment.
+        </p>
+        <p>
+          If you see <b>Your changes could not be saved</b>, the repository has changed in a way that
+          only an owner or admin can fix. Wordwell writes a message for them:
+        </p>
+        <ol>
+          <li>Tap <b>Copy</b>.</li>
+          <li>Send the message to an owner or admin of the repository. It does not contain the text of your document.</li>
+          <li>When they have fixed it, open the document again, tap <b>Continue editing</b>, and save.</li>
+        </ol>
+      </section>
+
+      <section id="read-only">
+        <h2>What “Read-only” means</h2>
+        <p>
+          <b>Read-only</b> next to a repository means that you can read its documents but not change
+          them. You do not see <b>Edit</b> or <b>New document</b> there.
+        </p>
+        <p>
+          An owner or admin of the repository can give you permission to change it, on GitHub. After
+          they do, tap <b>Refresh</b> in your list of repositories. If the whole repository was
+          archived on GitHub, nobody can change it until an owner or admin unarchives it.
+        </p>
+      </section>
+
+      <section id="install">
+        <h2>Put Wordwell on your phone or computer</h2>
+        <p>Wordwell then has its own icon and opens in its own window.</p>
+        <ul>
+          <li><strong>iPhone or iPad:</strong> open Wordwell in Safari, tap the Share button, and tap <b class="other">Add to Home Screen</b>.</li>
+          <li><strong>Android phone:</strong> open Wordwell in Chrome, tap the menu with three dots, and tap <b class="other">Add to Home screen</b> or <b class="other">Install app</b>.</li>
+          <li><strong>Computer, with Chrome or Edge:</strong> click the install button at the end of the address bar.</li>
+          <li><strong>Mac, with Safari:</strong> in the File menu, click <b class="other">Add to Dock</b>.</li>
+        </ul>
+        <p>
+          Save your changes in the browser first. Wordwell on your home screen can have its own sign-in, and
+          then it does not have the changes you did not save in the browser.
+        </p>
+        <p>You need a connection to open documents, also when you open Wordwell from its icon.</p>
+      </section>
+
+      <section id="add">
+        <h2>Add a repository (for owners and admins)</h2>
+        <p>
+          You need to be an owner or admin of the repository on GitHub. Some organizations let only
+          their owners do this.
+        </p>
+        <ol>
+          <li>In your list of repositories, tap <b>Add a repository</b>, and then <b>Continue to GitHub</b>.</li>
+          <li>On GitHub, choose the account or organization, choose the repository, and confirm.</li>
+          <li>GitHub brings you back. Wordwell checks the repository and says if it was added.</li>
+        </ol>
+        <p>
+          Everyone who can open the repository on GitHub then sees it in Wordwell. What they can do is
+          what GitHub allows them to do. To give someone access, or take it away, change it on GitHub.
+        </p>
+        <h3>Which repositories can be used</h3>
+        <p>Wordwell works with a repository if its rules allow one of these:</p>
+        <ul>
+          <li>saving to the main version directly</li>
+          <li>saving through pull requests that need no approvals and no checks. Wordwell creates and completes them by itself</li>
+        </ul>
+        <p>
+          Wordwell cannot wait for an approval or a check. A repository that requires them is not
+          added. Wordwell says so, and gives you a link to remove it from that repository on GitHub.
+        </p>
+        <p>
+          If you add such rules later, people can no longer save, and Wordwell gives them a message to
+          send to you.
+        </p>
+        <h3>Remove a repository</h3>
+        <p>
+          On GitHub, open <b class="other">Settings</b>, <b class="other">Applications</b>,
+          <b class="other">Installed GitHub Apps</b>, and choose <b class="other">Configure</b> next
+          to Wordwell. For an organization, start from the organization's settings. The documents stay
+          on GitHub.
+        </p>
+      </section>
+    </main>
+  </body>
+</html>

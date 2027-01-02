@@ -40,6 +40,8 @@ don't assume an answer.
 
 The docs this tool edits live in other GitHub repos. The tool moves
 exactly the text the person typed — it never reformats, rewrites, or "fixes" document content.
+There is one exception, in the web app: when something is renamed or moved, it updates the addresses
+of links and images that would stop working, and nothing else in those documents (spec section 4.9).
 
 ## The bar (before anything else)
 

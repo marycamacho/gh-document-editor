@@ -4,7 +4,7 @@
  * worked out from the repository as it is at that moment, so what other people
  * published since the person confirmed moves along or stops the action.
  */
-import type { PublishAnswer } from "../../shared/api";
+import type { ChangedDocument, LinkChanges, PublishAnswer } from "../../shared/api";
 import {
   FOLDER_MARKER,
   folderOf,
@@ -13,8 +13,17 @@ import {
   nameOf,
   VERSION,
 } from "../../shared/paths";
-import { problem } from "./http";
-import { type Change, type Entry, fileMode, findFile, publishChange, sameName } from "./publish";
+import { problem, readJson } from "./http";
+import {
+  type Change,
+  type Entry,
+  type FileChange,
+  fileMode,
+  findFile,
+  publishChange,
+  sameName,
+  type Snapshot,
+} from "./publish";
 import type { RepositoryContext, Route } from "./router";
 
 const done = () => new Response(null, { status: 204 });
@@ -27,7 +36,45 @@ const parameter = ({ url }: RepositoryContext, name: string) => url.searchParams
 const isTaken = (entries: Entry[], name: string, except?: string) =>
   entries.some((e) => e.name !== except && sameName(e.name, name));
 
-/** Both renames and moves. `base` is the version the person saw. */
+/**
+ * The links that change with a move, which the browser worked out. Null if the
+ * request is not right: every document has to be one the person could save to.
+ */
+async function linkChanges({ request }: RepositoryContext): Promise<LinkChanges | null> {
+  const sent = await readJson<LinkChanges>(request);
+  const seen: unknown = sent?.seen;
+  const documents: unknown = sent?.documents;
+  if (seen !== null && !(typeof seen === "string" && VERSION.test(seen))) return null;
+  if (!Array.isArray(documents)) return null;
+  const isRight = (document: unknown): document is ChangedDocument => {
+    const { path, version, executable } = (document ?? {}) as Record<string, unknown>;
+    return (
+      typeof path === "string" &&
+      isDocumentPath(path) &&
+      typeof version === "string" &&
+      VERSION.test(version) &&
+      typeof executable === "boolean"
+    );
+  };
+  // Without `seen`, they could replace text that nobody has read.
+  if (!documents.every(isRight) || (seen === null && documents.length > 0)) return null;
+  return { seen, documents };
+}
+
+/** Whether someone published something after the links were worked out. */
+const isOutdated = ({ seen }: LinkChanges, { head, tree }: Snapshot) =>
+  // GitHub names the list of files by its commit, or by the list itself.
+  seen !== null && seen !== head && seen !== tree;
+
+const withNewLinks = (documents: ChangedDocument[]): FileChange[] =>
+  documents.map(({ path, version, executable }) => ({
+    path,
+    mode: executable ? "100755" : "100644",
+    type: "blob",
+    sha: version,
+  }));
+
+/** Both renames and moves. `base` is the version the links were worked out from, or the one the person saw. */
 async function moveDocument(context: RepositoryContext): Promise<Response> {
   const path = parameter(context, "path");
   const to = parameter(context, "to");
@@ -35,28 +82,33 @@ async function moveDocument(context: RepositoryContext): Promise<Response> {
   if (!isDocumentPath(path) || !isDocumentPath(to) || path === to || !VERSION.test(base)) {
     return problem("path_not_allowed");
   }
+  const links = await linkChanges(context);
+  if (!links || links.documents.some((d) => d.path === path)) return problem("path_not_allowed");
+  const own = links.documents.find((d) => d.path === to);
   const sameFolder = folderOf(path) === folderOf(to);
-  let version = base;
+  let version = own?.version ?? base;
   const failed = await publishChange(context, {
     message: `Docs: ${sameFolder ? "rename" : "move"} ${path} to ${to}`,
     look: { folder: folderOf(path), other: folderOf(to) },
-    plan: ({ entries, otherEntries }) => {
+    plan: (snapshot) => {
+      const { entries, otherEntries } = snapshot;
       const file = findFile(entries, nameOf(path));
-      if (!file) {
-        // An earlier try worked, but its answer never arrived.
-        return findFile(otherEntries, nameOf(to))?.oid === base ? "done" : "document_not_found";
-      }
+      // An earlier try worked, but its answer never arrived.
+      if (!file && findFile(otherEntries, nameOf(to))?.oid === version) return "done";
+      if (isOutdated(links, snapshot)) return "repository_changed";
+      if (!file) return "document_not_found";
       if (!otherEntries) return "folder_not_found";
       if (isTaken(otherEntries, nameOf(to), sameFolder ? nameOf(path) : undefined)) {
         return "name_taken";
       }
       // The content as it is now, which can be newer than what the person saw.
-      version = file.oid;
+      if (!own) version = file.oid;
       const mode = fileMode(file);
       return {
         files: [
           { path, mode, type: "blob", sha: null },
-          { path: to, mode, type: "blob", sha: file.oid },
+          { path: to, mode, type: "blob", sha: version },
+          ...withNewLinks(links.documents.filter((d) => d !== own)),
         ],
       };
     },
@@ -101,7 +153,7 @@ async function createFolder(context: RepositoryContext): Promise<Response> {
   return (await publishChange(context, change)) ?? done();
 }
 
-/** Everything in it comes along unread, also what others just added. */
+/** Everything in it comes along, also files the app does not show. */
 async function renameFolder(context: RepositoryContext): Promise<Response> {
   const path = parameter(context, "path");
   const to = parameter(context, "to");
@@ -109,16 +161,23 @@ async function renameFolder(context: RepositoryContext): Promise<Response> {
   if (!isPlainPath(path) || !isPlainPath(to) || path === to || folderOf(to) !== folder) {
     return problem("path_not_allowed");
   }
+  const links = await linkChanges(context);
+  if (!links || links.documents.some((d) => d.path.startsWith(`${path}/`))) {
+    return problem("path_not_allowed");
+  }
   const failed = await publishChange(context, {
     message: `Docs: rename folder ${path} to ${to}`,
     look: { folder },
-    plan: ({ entries }) => {
+    plan: (snapshot) => {
+      const { entries } = snapshot;
       const found = entries?.find((e) => e.name === nameOf(path) && e.type === "tree");
       if (!entries || !found) return "folder_not_found";
+      if (isOutdated(links, snapshot)) return "repository_changed";
       if (isTaken(entries, nameOf(to), nameOf(path))) return "folder_name_taken";
       return {
         folder,
         entries: entries.map((e) => (e === found ? { ...e, name: nameOf(to) } : e)),
+        files: withNewLinks(links.documents),
       };
     },
     first: "folder_not_found",

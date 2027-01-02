@@ -123,6 +123,10 @@ export class FakeRepository {
 
     const path = call.replace("/repos/team/handbook", "");
     if (path === "GET ") return { json: about };
+    if (path === "GET /git/trees/refs/heads/main") {
+      const head = this.branches.get("main");
+      return head ? { json: { sha: head, tree: [], truncated: false } } : this.no(409, "Empty");
+    }
     if (path === "GET /rules/branches/main") return { json: this.rules };
     if (!this.push || this.archived) return this.no(403, "You may not push");
     if (path === "POST /git/trees") {
@@ -137,7 +141,12 @@ export class FakeRepository {
         } else if (sha === null) {
           if (!files[path]) return this.no(422, "GitRPC::BadObjectState");
           delete files[path];
+        } else if (sha && !this.blobs.has(sha)) {
+          return this.no(422, "GitRPC::BadObjectState");
         } else files[path] = { text: content ?? this.blobs.get(sha!)!, mode: parseInt(mode, 8) };
+      }
+      for (const { content } of entries) {
+        if (content !== undefined) this.blobs.set(await versionOf(content), content);
       }
       const sha = this.id();
       this.trees.set(sha, files);
