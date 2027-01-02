@@ -85,10 +85,32 @@ function makeScrollable(content: DocumentFragment): void {
   }
 }
 
+/**
+ * Settings that some websites made from documents keep at the top of a file,
+ * between two lines of dashes. The first line that is not a comment has to be a
+ * setting, because a document can also start with a line across the page.
+ */
+const SETTINGS =
+  /^\uFEFF?---[ \t]*\r?\n((?:#.*\r?\n)*[\w"'][^:\r\n]*:(?:[ \t].*)?\r?\n(?:.*\r?\n)*?)(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
+
+/** Closed until the person opens it, because readers rarely need it. */
+function settingsBox(content: DocumentFragment, settings: string): HTMLElement {
+  const page = content.ownerDocument;
+  const box = page.createElement("details");
+  box.className = "document-settings";
+  const label = page.createElement("summary");
+  label.textContent = "Document settings";
+  const text = page.createElement("pre");
+  text.textContent = settings;
+  box.append(label, text);
+  return box;
+}
+
 const DIAGRAM = "language-mermaid";
 
 export function renderDocument(markdown: string, source: Source): DocumentFragment {
-  const html = marked.parse(markdown, { gfm: true, async: false });
+  const [block = "", settings] = SETTINGS.exec(markdown) ?? [];
+  const html = marked.parse(markdown.slice(block.length), { gfm: true, async: false });
   const content = DOMPurify.sanitize(html, RULES) ?? document.createDocumentFragment();
 
   for (const image of content.querySelectorAll("img")) describeImage(image);
@@ -106,6 +128,7 @@ export function renderDocument(markdown: string, source: Source): DocumentFragme
   }
   for (const link of content.querySelectorAll("a[href]")) applyLink(link, source);
   addHeadingAnchors(content);
+  if (settings) content.prepend(settingsBox(content, settings));
   makeScrollable(content);
   return content;
 }

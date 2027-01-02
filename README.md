@@ -2,11 +2,13 @@
 
 This repository holds two things:
 
-- **The desktop app**, version 0.1.3, described in most of this file. Its spec is
-  [archived](docs/archive/spec-v0.1-desktop.md).
-- **The hosted service for the web app**, which will replace it. The spec is
-  [docs/spec.md](docs/spec.md). Setup and deployment steps are in
+- **The web app** and its hosted service, at `wordwell.page`. This is the one being developed. The
+  spec is [docs/spec.md](docs/spec.md). Setup and deployment steps are in
   [docs/deployment.md](docs/deployment.md).
+- **The desktop app**, version 0.1.3. It is not maintained at the moment and cannot be
+  downloaded. See [Desktop app](#desktop-app).
+
+To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Web service
 
@@ -39,6 +41,7 @@ repository list, and listing, reading, publishing and organizing documents. It a
 | Finding links in a document's text | `web/src/lib/addresses.ts` |
 | Keeping links working when something moves | `web/src/lib/move-links.ts` and `web/src/lib/repository-text.ts` |
 | Page security headers | `web/public/_headers` |
+| Forwarding email sent to `wordwell.page`, a Worker of its own | `mail/` |
 | The user guide, at `/guide` | `web/guide.html` |
 | The privacy policy, at `/privacy`. It has to match what the service stores | `web/privacy.html` |
 | What a phone or computer needs to add the web app to its home screen | `web/public/manifest.webmanifest`, and the icons next to it. All the artwork is in `design/icons/` |
@@ -71,7 +74,28 @@ Details are in [docs/spec.md](docs/spec.md) section 3.
 The checks run on every pull request, and on every push to `dev` and `main`
 ([.github/workflows/checks.yml](.github/workflows/checks.yml)).
 
+## Known issues in the web app
+
+- **A repository can leave the list without a reason.** If an owner or admin adds rules that Wordwell
+  cannot work with, such as a required approval or check, the repository is no longer in the list
+  after the next sign-in or **Refresh**. The list does not say why. Section 3.3 of the
+  [spec](docs/spec.md) says which rules work.
+- **There is no way to sign out another device from Wordwell.** For a device you no longer have, open
+  **Settings → Applications → Authorized GitHub Apps** on GitHub and revoke Wordwell. This signs you
+  out of Wordwell everywhere.
+- **Signing out does not cancel the access on GitHub's side.** Wordwell deletes its stored copy of the
+  GitHub token, and the token itself expires within 8 hours. To cancel it at once, revoke Wordwell on
+  GitHub as above.
+- **Unexpected errors are hard to trace.** The service's log says that one happened, and not where. If
+  you report one, say what you were doing and when.
+
 ## Desktop app
+
+> **Not available for now.** The installers were taken off the Releases page. The desktop app comes
+> back when it has been brought up to date, after the web app's version 1.0.0
+> ([#16](https://github.com/marycamacho/gh-document-editor/issues/16)). It works differently from the
+> web app and uses a separate GitHub App. Its spec is
+> [archived](docs/archive/spec-v0.1-desktop.md).
 
 A small Tauri desktop app that lets non-technical team members edit and create markdown docs in a
 GitHub repo. Every edit lands on its own auto-created branch and arrives as a pull request — the

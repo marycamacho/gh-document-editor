@@ -213,6 +213,17 @@ dialog h2 {
   display: block;
 }
 
+.document .document-settings {
+  margin: 1rem 0;
+  color: var(--text-muted);
+}
+
+.document .document-settings summary {
+  min-height: 44px;
+  line-height: 44px;
+  cursor: pointer;
+}
+
 .document .image-note,
 .document .diagram-note {
   color: var(--text-muted);

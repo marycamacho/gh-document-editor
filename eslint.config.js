@@ -7,7 +7,7 @@ export default defineConfig(
   js.configs.recommended,
   tseslint.configs.recommended,
   {
-    files: ["service/**/*.ts"],
+    files: ["service/**/*.ts", "mail/**/*.ts"],
     ignores: ["service/vitest.config.ts"],
     extends: [tseslint.configs.recommendedTypeChecked],
     languageOptions: { parserOptions: { projectService: true } },

@@ -3,6 +3,7 @@
   import type { AddedAnswer, RepositoriesAnswer, RepositoryView } from "../../../shared/api";
   import * as api from "../lib/api";
   import type { Draft, Drafts } from "../lib/drafts";
+  import { rememberRepository } from "../lib/last-repository";
   import { endNotice } from "../lib/notice";
   import { routeTo } from "../lib/route";
   import UnsavedChanges from "./UnsavedChanges.svelte";
@@ -84,6 +85,8 @@
       await Promise.all(edits.map((d) => endNotice(d.repository, d.path)));
       await api.signOut();
       for (const { repository, path } of unpublished) drafts.remove(repository, path);
+      // Someone else may sign in here next.
+      rememberRepository(null);
       onsignedout("You are signed out.");
     });
 
@@ -115,6 +118,7 @@
   <p>Signed in as {name}.</p>
   <p><a class="guide" href="/guide" target="_blank" rel="noopener">How to use Wordwell</a></p>
   <p><a class="guide" href="/privacy" target="_blank" rel="noopener">Privacy policy</a></p>
+  <p>Need help? Write to <a class="guide" href="mailto:support@wordwell.page">support@wordwell.page</a>.</p>
 
   {#if notice}<p class="notice" role="alert">{notice}</p>{/if}
 

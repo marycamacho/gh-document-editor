@@ -31,7 +31,7 @@ describe("the guide", () => {
     for (const link of guide.querySelectorAll("a")) {
       const href = link.getAttribute("href")!;
       if (href.startsWith("#")) expect(guide.getElementById(href.slice(1)), href).not.toBeNull();
-      else expect(href).toBe("/");
+      else expect(["/", "mailto:support@wordwell.page"]).toContain(href);
     }
     expect(guide.querySelector("script, img, iframe")).toBeNull();
   });

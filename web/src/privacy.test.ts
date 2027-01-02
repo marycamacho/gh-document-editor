@@ -29,6 +29,7 @@ describe("the privacy policy", () => {
   it("is linked where people sign in, and in the list of repositories", () => {
     for (const screen of ["SignIn", "RepositoryList"]) {
       expect(read(`web/src/components/${screen}.svelte`), screen).toContain('href="/privacy"');
+      expect(read(`web/src/components/${screen}.svelte`), screen).toContain("mailto:support@wordwell.page");
     }
   });
 });

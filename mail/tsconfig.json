@@ -1,0 +1,4 @@
+{
+  "extends": "../service/tsconfig.json",
+  "include": ["*.ts", "../service/worker-configuration.d.ts"]
+}

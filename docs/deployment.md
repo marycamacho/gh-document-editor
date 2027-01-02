@@ -113,6 +113,34 @@ history** and **Require branches to be up to date before merging** off.
 In the Cloudflare dashboard, open the domain and turn on **SSL/TLS → Edge Certificates → Always Use
 HTTPS**.
 
+### 6. Email
+
+Email to any address at `wordwell.page`, such as `support@` and `privacy@`, is forwarded with `URGENT: Wordwell` before its subject. There is no
+mailbox. A small Worker in `mail/` does this, because Cloudflare's own forwarding cannot change a
+subject. Keep the address it forwards to out of this repository.
+
+```bash
+npx wrangler email routing enable wordwell.page
+npx wrangler email routing addresses create <your address>
+npm run mail:deploy
+npx wrangler secret put FORWARD_TO --config mail/wrangler.jsonc
+```
+
+Cloudflare sends a confirmation to your address after the second command. Nothing is forwarded until
+you open its link. The last command asks for the same address. Merging into `main` does not deploy
+this Worker.
+
+### 7. Rate limiting rule
+
+The service limits requests itself. One rule in Cloudflare also blocks bursts before they reach the
+service. It is set in the dashboard, under **wordwell.page**, **Security**, **Security rules**:
+
+- **Name:** `Limit service requests`
+- **Expression:** `starts_with(http.request.uri.path, "/api/") or starts_with(http.request.uri.path, "/auth/")`
+- **Count by:** IP address
+- **Limit:** 100 requests in 10 seconds
+- **Action:** block for 10 seconds
+
 ## Check a deployment
 
 ```bash

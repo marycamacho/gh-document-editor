@@ -36,6 +36,8 @@
   },
   "ratelimits": [
     { "name": "VISITOR_LIMIT", "namespace_id": "7101", "simple": { "limit": 30, "period": 60 } },
-    { "name": "SESSION_LIMIT", "namespace_id": "7102", "simple": { "limit": 300, "period": 60 } }
+    { "name": "SESSION_LIMIT", "namespace_id": "7102", "simple": { "limit": 300, "period": 60 } },
+    // Higher than one person needs, because an office can share one address.
+    { "name": "ADDRESS_LIMIT", "namespace_id": "7103", "simple": { "limit": 600, "period": 60 } }
   ]
 }

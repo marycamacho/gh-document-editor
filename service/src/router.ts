@@ -56,12 +56,27 @@ function isFromOurApp(request: Request, env: Env): boolean {
   );
 }
 
+/**
+ * Where a request comes from, for the rate limits. One visitor can have a whole
+ * block of IPv6 addresses, so those count by their first half.
+ */
+export function networkOf(request: Request): string {
+  const address = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  if (!address.includes(":")) return address;
+  const [start = "", end] = address.split("::");
+  const groups = start ? start.split(":") : [];
+  if (end !== undefined) {
+    const after = end ? end.split(":").length : 0;
+    while (groups.length + after < 8) groups.push("0");
+  }
+  return groups.slice(0, 4).join(":");
+}
+
 async function runPublic(
   route: Extract<Route, { access: "public" }>,
   context: PublicContext,
 ): Promise<Response> {
-  const visitor = context.request.headers.get("CF-Connecting-IP") ?? "unknown";
-  const { success } = await context.env.VISITOR_LIMIT.limit({ key: visitor });
+  const { success } = await context.env.VISITOR_LIMIT.limit({ key: networkOf(context.request) });
   return success ? route.handle(context) : problem("too_many_requests");
 }
 
@@ -70,6 +85,10 @@ async function runSignedIn(route: SignedInRoute, context: PublicContext): Promis
   const sessionId = readCookie(request, SESSION_COOKIE);
   if (!sessionId) return problem("signed_out");
 
+  // The sender chooses the cookie, so a new one each time would get past the
+  // limit for a session. This one comes before anything is looked up.
+  const network = await env.ADDRESS_LIMIT.limit({ key: networkOf(request) });
+  if (!network.success) return problem("too_many_requests");
   const { success } = await env.SESSION_LIMIT.limit({ key: await sha256(sessionId) });
   if (!success) return problem("too_many_requests");
 
