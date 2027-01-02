@@ -95,6 +95,70 @@ export interface ChangeAnswer {
   at: string | null;
 }
 
+/** One entry in GitHub's list of a repository's files. */
+export interface FileEntry {
+  path: string;
+  /** Git's way to write what kind of file it is, for example "100644". */
+  mode: string;
+  type: "blob" | "tree" | "commit";
+  /** Git's identifier for its content. */
+  sha: string;
+  /** In bytes. Only files have one. */
+  size?: number;
+}
+
+/**
+ * GET /api/files: every file and folder, also those the app does not show. Links
+ * can point to them. This is GitHub's own answer, passed on without being read.
+ */
+export interface FilesAnswer {
+  /** Says which state of the repository this is. */
+  sha: string;
+  tree: FileEntry[];
+  /** The repository is too large for GitHub to list in full. */
+  truncated: boolean;
+}
+
+/** How many documents one request can read or store. */
+export const MAX_TEXTS = 100;
+
+/** POST /api/documents/read */
+export interface ReadTextsRequest {
+  /** Git's identifiers for the content to read. */
+  versions: string[];
+}
+
+/** The answer: GitHub's own, passed on without being read. `t0` is the first text asked for. */
+export interface TextsAnswer {
+  data?: { repository: Record<`t${number}`, { text: string | null } | null> | null } | null;
+  errors?: { type?: string }[];
+}
+
+/** POST /api/documents/store */
+export interface StoreTextsRequest {
+  texts: string[];
+}
+
+/** A document whose links change because something moves. Its new text is already stored. */
+export interface ChangedDocument {
+  /** Where it is after the move. */
+  path: string;
+  /** Git's identifier for its new text. */
+  version: string;
+  /** Git records whether a file can be run. That stays as it was. */
+  executable: boolean;
+}
+
+/** POST /api/document/move and /api/folder/rename */
+export interface LinkChanges {
+  /**
+   * `sha` of the FilesAnswer that the changes were worked out from. Nothing is
+   * published if the repository is different by then. Null when links were not looked at.
+   */
+  seen: string | null;
+  documents: ChangedDocument[];
+}
+
 /** PUT /api/document and POST /api/document/move */
 export interface PublishAnswer {
   /** Git's identifier for the document's content as it is now published. */
@@ -135,6 +199,7 @@ export type ProblemCode =
   | "folder_name_taken"
   | "folder_not_found"
   | "folder_not_empty"
+  | "repository_changed"
   | "publish_refused"
   | "unexpected";
 

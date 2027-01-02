@@ -84,6 +84,10 @@ const PROBLEMS: Record<ProblemCode, readonly [status: number, message: string]> 
     409,
     "This folder is not empty, so it was not deleted. It can hold files that Wordwell does not show.",
   ],
+  repository_changed: [
+    409,
+    "Someone else saved something at the same moment, so nothing was changed. Try again.",
+  ],
   name_taken: [409, "A document with this name is already in this folder. Choose another name."],
   publish_refused: [409, "Your changes could not be saved."],
   unexpected: [500, "Something went wrong on our side. Try again in a minute."],
@@ -92,6 +96,16 @@ const PROBLEMS: Record<ProblemCode, readonly [status: number, message: string]> 
 export function problem(code: ProblemCode, refusal?: Refusal): Response {
   const [status, message] = PROBLEMS[code];
   return Response.json({ error: code, message, refusal } satisfies ProblemAnswer, { status });
+}
+
+/** What the web app sent, or null if it is not JSON. Nothing in it has been checked yet. */
+export async function readJson<T>(request: Request): Promise<Partial<T> | null> {
+  try {
+    const body: unknown = await request.json();
+    return typeof body === "object" && body !== null ? body : null;
+  } catch {
+    return null;
+  }
 }
 
 export function redirect(location: string): Response {

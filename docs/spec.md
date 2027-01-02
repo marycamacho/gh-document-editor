@@ -1,6 +1,6 @@
 # Wordwell: product and technical spec, version 1.0
 
-Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, catching up with a changed document, and organizing documents and folders are built. The rest is not.
+Status: decisions confirmed on December 28, 2026, and simplified on December 31, 2026. Hosting, sign-in, the repository list, browsing and reading, editing and publishing, seeing who is editing, catching up with a changed document, organizing documents and folders, and keeping links working are built. The rest is not.
 
 Test releases use version numbers below 1.0.0. Version 1.0.0 is the release that has been fully tested and approved for full use.
 
@@ -223,13 +223,13 @@ The person taps **New document**, gives a title and picks a folder. The file nam
 Each action asks for confirmation, names the document, and is published as soon as it is confirmed. A deleted document stays in the repository's history, and the repository owner can restore it in GitHub.
 
 - **Rename** and **Move** also update links (section 4.9). A renamed document can keep the ending it has.
-- **Delete** first lists the documents that link to it. It does not change them.
+- **Delete** first lists the documents that link to it, in the question that asks for confirmation. It does not change them.
 
 The actions are behind **Rename, move or delete** on the open document. They are not available while the person has unpublished changes to the document on that device. If someone else is editing it, the app says who before the person confirms.
 
 Rename and Move take the newest version of the document along, even if someone else just changed it. Delete works only on the version the person sees. If the document changed after they opened it, the app says so, shows the newest version and deletes nothing.
 
-Updating links, and listing them before a delete, come with #15.
+If the connection drops before the answer to an action arrives, the action may have worked. When the person tries again and it had, the app says that it is done, and not that the item is missing.
 
 ### 4.8 Folders
 
@@ -252,9 +252,21 @@ When a document or folder is renamed or moved, the app updates:
 
 An image here is the markdown that points to an image file in the repository. Showing images in documents comes after version 1.0 (section 4.10).
 
-It changes only the link address, and only when the address points to a file that exists in the repository. Links it cannot work out are left alone and listed for the person. The move and the link updates are published together as one change.
+It changes only the link address, and only when the address points to a file or folder that exists in the repository and would stop working. Addresses in code, in code examples and in comments are not changed. Links and images written as HTML are updated too. The move and the link updates are published together as one change, and the app says how many documents were updated.
 
-Unpublished text on someone's device is not changed.
+Links it cannot work out are left alone and listed for the person after the move, with **Copy the list**:
+
+- a link in a moved document that does not lead to a file in the repository, if the move changes what it means
+- a link to a moved document without its ending, as some websites made from documents use
+- the full web address of a moved file in this repository on GitHub, because it can be for another branch. An address of one fixed old version keeps working and is not listed
+- several addresses in one, as in the HTML attribute `srcset`
+- a link in a document that is not saved as UTF-8, because changing it would damage it
+
+Finding links means reading every document. The app shows how many it has read. It keeps them in memory while the repository is open, so the next time it reads only what changed. If someone publishes something while it works, it starts again from the new version, up to five times. Nobody's text is replaced.
+
+Documents that the app does not show, in folders whose names start with a dot, are not read or changed. A repository that is too large for GitHub to list in full is not searched for links. The app says so before the person confirms.
+
+Unpublished text on someone's device is not changed. If a document that someone is editing gets new links, they see that it changed when they save (section 4.5).
 
 ### 4.10 Images (after version 1.0)
 
@@ -282,6 +294,7 @@ Browser                               Service                      GitHub
 ### 5.1 Web app
 
 - Svelte 5, TypeScript and CodeMirror 6, reusing code from version 0.1 where it fits. `node-diff3` compares versions of a document, in the browser. The editor loads when a person first edits. It is in a shadow root, where the content security policy allows its styles.
+- `@lezer/markdown`, which CodeMirror also uses, finds links and their exact places in a document's text. It loads when something moves or is deleted.
 - `marked` and DOMPurify render documents. Mermaid draws diagrams in the browser, and loads only when a document has one. Its license (MIT) and the notices for the code it includes are shipped with the app.
 - A web app manifest and icons make it installable.
 
@@ -295,7 +308,7 @@ Sessions are kept in Durable Objects, one for each session. GitHub accepts each 
 
 There is one route for each action in section 4 and no general pass-through to GitHub.
 
-It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 outside requests for each request.
+It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 outside requests for each request. So the browser finds and changes links. The service passes GitHub's answers with the documents on without reading them, and takes changed documents in small groups.
 
 ### 5.3 GitHub App
 
@@ -320,7 +333,9 @@ It must work on Cloudflare's free plan: 10 milliseconds of processing and 50 out
 | Check for a newer version | Read the document and compare its identifier. If it is different, `GET /repos/{o}/{r}/commits?path={path}`, for who changed it and when |
 | Show who is editing, or start editing | `GET /repos/{o}/{r}`, to check that the person can still open the repository |
 | Get the version an edit started from | `GET /repos/{o}/{r}/git/blobs/{sha}` |
-| Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action. Files are moved by their identifiers, so their content is never read or changed. A renamed folder is moved as a whole, so it takes the same few requests however many files it holds |
+| Publish, and every action in 4.7 and 4.8 | `POST /git/trees`, `POST /git/commits`, then `PATCH /git/refs/heads/{branch}` without force. One commit for the whole action. Files are moved by their identifiers. A renamed folder is moved as a whole, so it takes the same few requests however many files it holds |
+| Find links, before a move or a delete | The tree, as above, then one GraphQL query for the text of up to 100 documents at a time. A text that GitHub shortened or converted is read again with `GET /repos/{o}/{r}/git/blobs/{sha}` |
+| Store the documents with new links | `POST /git/trees` with up to 100 texts at a time. This changes nothing in the repository until the commit for the move names them. The move is refused if the branch is no longer at the commit that the links were read from |
 | Publish the first document in an empty repository | `PUT /repos/{o}/{r}/contents/{path}`. The other calls need a branch that exists |
 | Publish through a pull request | The same commit, then `POST /git/refs` for a temporary branch, `POST /pulls`, `PUT /pulls/{n}/merge` with a merge method the repository allows, and `DELETE /git/refs/heads/{temporary}`. If the merge is refused, the pull request is closed and the branch deleted |
 
@@ -350,7 +365,7 @@ Requests:
 - Every route that changes something checks the request origin and requires a custom header, which blocks requests forged by other sites.
 - Every route except sign-in checks that the repository is in the person's list before it calls GitHub.
 - Every change is refused by the service if the repository is read-only for the person or cannot be used (section 3.3).
-- The service checks every path. No part of a path may be empty or start with a dot. This also refuses `..`, which means "the folder above". Two dots inside a name, as in `notes..md`, are allowed. It must end in one of the markdown endings in section 2. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it.
+- The service checks every path. No part of a path may be empty or start with a dot. This also refuses `..`, which means "the folder above". Two dots inside a name, as in `notes..md`, are allowed. It must end in one of the markdown endings in section 2. Folder actions may also write `.gitkeep`, and renaming a folder may move the other files in it. The documents whose links change with a move get the same check, each one.
 - The app writes only to the default branch, and to temporary branches named `wordwell/<random>` for pull requests, which it deletes once merged or refused. It never forces a change.
 - Who is editing is shown only to people who can open that repository. The service checks this with GitHub each time.
 - Requests are rate limited.
@@ -402,6 +417,9 @@ Operations:
 | Document open for editing in another tab | On tapping Edit: "You are already editing this document in another tab of this browser. Continue there, or close it there and try again." |
 | Name of a new document taken by someone else | "A document with this name is already in this folder. Choose another name.", with a way to change it and keep the text |
 | Renaming, moving, deleting or creating a folder is refused: new rules, lost write access or archived repository | "This could not be done, and nothing was changed.", with a message to copy and send to an owner or admin of the repository |
+| Someone else kept saving while something was renamed or moved | "Someone else saved something at the same moment, so nothing was changed. Try again." |
+| Links that could not be updated after a move | "Some links were not updated", with the documents and the addresses, and **Copy the list** |
+| Renaming, moving or deleting a document, or renaming a folder, in a repository too large to list | "This repository is too large for Wordwell to look for links.", and that links can stop working |
 | Document changed after the person opened it, and they delete it | "This document changed after you opened it, so it was not deleted. Read the latest version first. You can delete it after that." The newest version is shown |
 | Folder no longer there | "This folder is no longer here. It may have been renamed or deleted." The tree is updated |
 | Deleting a folder that is not empty | What it holds, and how many files that Wordwell does not show |
@@ -436,13 +454,13 @@ Done:
 - [#4](https://github.com/marycamacho/gh-document-editor/issues/4) Edit, create and publish a document
 - [#5](https://github.com/marycamacho/gh-document-editor/issues/5) See who is editing, and catch up when a document changed
 - [#6](https://github.com/marycamacho/gh-document-editor/issues/6) Rename, move and delete documents and folders
+- [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves. It is released together with #6, because without it moving a document can break its links
 
 To complete version 1.0.0, in this order:
 
-1. [#15](https://github.com/marycamacho/gh-document-editor/issues/15) Keep links and images working when something moves. It is released together with #6, because until then moving a document can break its links
-2. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
-3. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
-4. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
+1. [#8](https://github.com/marycamacho/gh-document-editor/issues/8) Add to home screen, and user guide
+2. [#9](https://github.com/marycamacho/gh-document-editor/issues/9) Security review and end-to-end test
+3. [#10](https://github.com/marycamacho/gh-document-editor/issues/10) Release version 1.0.0
 
 After version 1.0.0:
 

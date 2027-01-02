@@ -4,13 +4,18 @@ import type {
   CanPublishAnswer,
   ChangeAnswer,
   EditingAnswer,
+  FilesAnswer,
+  LinkChanges,
   ProblemAnswer,
   ProblemCode,
   PublishAnswer,
+  ReadTextsRequest,
   Refusal,
   RepositoriesAnswer,
   SessionAnswer,
   StartEditingAnswer,
+  StoreTextsRequest,
+  TextsAnswer,
   TreeAnswer,
 } from "../../../shared/api";
 
@@ -140,9 +145,52 @@ export const publish = (repository: string, path: string, text: string, base: st
     { method: "PUT", headers: APP_HEADER, body: text },
   );
 
-/** Renames or moves. `base`: the version the person sees. Returns the version that was moved. */
-export const moveDocument = (repository: string, path: string, to: string, base: string) =>
-  ask<PublishAnswer>(`/api/document/move?${query({ repository, path, to, base })}`, CHANGE);
+const changeWith = (body: LinkChanges | ReadTextsRequest | StoreTextsRequest): RequestInit => ({
+  ...CHANGE,
+  body: JSON.stringify(body),
+});
+
+/** Every file and folder, also those the app does not show. */
+export const getFiles = (repository: string) =>
+  ask<FilesAnswer>(`/api/files?${query({ repository })}`);
+
+/** The texts of many documents, in the same order. Null if GitHub has no text for one. */
+export async function readTexts(repository: string, versions: string[]): Promise<(string | null)[]> {
+  const { data, errors } = await ask<TextsAnswer>(
+    `/api/documents/read?${query({ repository })}`,
+    changeWith({ versions }),
+  );
+  const texts = data?.repository;
+  // GitHub reports these problems inside an answer that looks like a success.
+  if (errors?.some((e) => e.type === "RATE_LIMITED")) {
+    throw new Problem(
+      "GitHub is asking us to slow down. Try again in a minute.",
+      "github_rate_limited",
+    );
+  }
+  if (errors?.length || !texts) {
+    throw new Problem("GitHub is not responding. Try again in a minute.", "github_unavailable");
+  }
+  return versions.map((_, i) => texts[`t${i}`]?.text ?? null);
+}
+
+/** Stores texts for a move that is published after this. No document changes yet. */
+export async function storeTexts(repository: string, texts: string[]): Promise<void> {
+  await send(`/api/documents/store?${query({ repository })}`, changeWith({ texts }));
+}
+
+/** Renames or moves. `base`: the version the person sees. Returns the version it has now. */
+export const moveDocument = (
+  repository: string,
+  path: string,
+  to: string,
+  base: string,
+  links: LinkChanges,
+) =>
+  ask<PublishAnswer>(
+    `/api/document/move?${query({ repository, path, to, base })}`,
+    changeWith(links),
+  );
 
 const DELETE: RequestInit = { method: "DELETE", headers: APP_HEADER };
 
@@ -155,8 +203,13 @@ export async function createFolder(repository: string, path: string): Promise<vo
   await send(`/api/folder?${query({ repository, path })}`, CHANGE);
 }
 
-export async function renameFolder(repository: string, path: string, to: string): Promise<void> {
-  await send(`/api/folder/rename?${query({ repository, path, to })}`, CHANGE);
+export async function renameFolder(
+  repository: string,
+  path: string,
+  to: string,
+  links: LinkChanges,
+): Promise<void> {
+  await send(`/api/folder/rename?${query({ repository, path, to })}`, changeWith(links));
 }
 
 /** Only if it is empty. */

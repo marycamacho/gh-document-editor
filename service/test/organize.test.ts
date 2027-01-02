@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProblemAnswer, PublishAnswer } from "../../shared/api";
+import type { LinkChanges, ProblemAnswer, PublishAnswer } from "../../shared/api";
 import { FakeRepository, NEEDS_APPROVAL, NEEDS_PULL_REQUEST, versionOf } from "./fake-repository";
-import { Browser, mockGitHub, tokenAnswer } from "./helpers";
+import { APP_HEADERS, Browser, mockGitHub, tokenAnswer } from "./helpers";
 
 const FILES = {
   "README.md": "Hello\n",
@@ -30,10 +30,13 @@ async function signedIn(): Promise<Browser> {
 const address = (route: string, values: Record<string, string>) =>
   `/api/${route}?${new URLSearchParams({ repository: "team/handbook", ...values }).toString()}`;
 type Action = (browser: Browser) => Promise<Response>;
+const NO_LINKS: LinkChanges = { seen: null, documents: [] };
+const postJson = (browser: Browser, path: string, body: unknown) =>
+  browser.request(path, { method: "POST", headers: APP_HEADERS, body: JSON.stringify(body) });
 const move =
-  (path: string, to: string, seen = "Guide\n"): Action =>
+  (path: string, to: string, seen = "Guide\n", links: unknown = NO_LINKS): Action =>
   async (browser) =>
-    browser.post(address("document/move", { path, to, base: await versionOf(seen) }));
+    postJson(browser, address("document/move", { path, to, base: await versionOf(seen) }), links);
 const remove =
   (path: string, seen = "Guide\n"): Action =>
   async (browser) =>
@@ -43,9 +46,9 @@ const create =
   (browser) =>
     browser.post(address("folder", { path }));
 const rename =
-  (path: string, to: string): Action =>
+  (path: string, to: string, links: unknown = NO_LINKS): Action =>
   (browser) =>
-    browser.post(address("folder/rename", { path, to }));
+    postJson(browser, address("folder/rename", { path, to }), links);
 const removeFolder =
   (path: string): Action =>
   (browser) =>
@@ -186,11 +189,9 @@ describe.each(ACTIONS)("%s", (_, act, message, after) => {
 
   it("is blocked when another site asks for it", async () => {
     const browser = await signedIn();
-    vi.spyOn(browser, "post").mockImplementation((path) =>
-      browser.request(path, { method: "POST", headers: { Origin: "https://elsewhere.test" } }),
-    );
-    vi.spyOn(browser, "delete").mockImplementation((path) =>
-      browser.request(path, { method: "DELETE", headers: { Origin: "https://elsewhere.test" } }),
+    const request = browser.request.bind(browser);
+    vi.spyOn(browser, "request").mockImplementation((path, init) =>
+      request(path, { ...init, headers: { Origin: "https://elsewhere.test" } }),
     );
     expect((await act(browser)).status).toBe(403);
     unchanged();
@@ -322,6 +323,132 @@ describe("when the repository changed since the person looked", () => {
   ])("says that %s is not there", async (_, act, expected) => {
     expect(await errorOf(await act(await signedIn()))).toBe(expected);
     unchanged();
+  });
+});
+
+describe("links that change with a move", () => {
+  const store = (browser: Browser, ...texts: string[]) =>
+    postJson(browser, address("documents/store", {}), { texts });
+  const head = () => github.branches.get("main")!;
+  const changed = async (path: string, text: string, executable = false) => ({
+    path,
+    version: await versionOf(text),
+    executable,
+  });
+  const README = "Hello [new](plans/guide.md)\n";
+  const GUIDE = "Guide, with a new link\n";
+
+  it.each([
+    ["directly", []],
+    ["through a pull request", [NEEDS_PULL_REQUEST]],
+  ])("are published with it as one change, %s", async (_, rules) => {
+    github.rules = rules;
+    const browser = await signedIn();
+    expect((await store(browser, README, GUIDE)).status).toBe(204);
+    unchanged();
+    const documents = [await changed("README.md", README, true), await changed("plans/guide.md", GUIDE)];
+    const response = await move("docs/guide.md", "plans/guide.md", "Guide\n", {
+      seen: head(),
+      documents,
+    })(browser);
+    expect(await response.json()).toEqual({ version: await versionOf(GUIDE) });
+    expect(github.history).toEqual(["Start", "Docs: move docs/guide.md to plans/guide.md"]);
+    expect(contents()).toEqual(
+      filesWith(["docs/guide.md"], { "README.md": README, "plans/guide.md": GUIDE }),
+    );
+    expect(github.files["README.md"]!.mode).toBe(0o100755);
+  });
+
+  it.each([
+    ["at the top level", "docs", "manual", "manual/guide.md"],
+    ["inside another", "docs/deep", "docs/low", "docs/low/notes.md"],
+  ])("are published with a renamed folder %s", async (_, from, to, inside) => {
+    const browser = await signedIn();
+    await store(browser, README, GUIDE);
+    const documents = [await changed("README.md", README), await changed(inside, GUIDE)];
+    expect((await rename(from, to, { seen: head(), documents })(browser)).status).toBe(204);
+    expect(github.history).toEqual(["Start", `Docs: rename folder ${from} to ${to}`]);
+    const moved = Object.entries(FILES).map(([p, t]) => [p.startsWith(`${from}/`) ? to + p.slice(from.length) : p, t]);
+    expect(contents()).toEqual({ ...Object.fromEntries(moved), "README.md": README, [inside]: GUIDE });
+  });
+
+  it.each<[string, (links: unknown) => Action]>([
+    ["a document moves", (links) => move("docs/guide.md", "plans/guide.md", "Guide\n", links)],
+    ["a folder is renamed", (links) => rename("docs", "manual", links)],
+  ])("do not replace what someone else saved meanwhile when %s", async (_, act) => {
+    const browser = await signedIn();
+    await store(browser, README);
+    const links = { seen: head(), documents: [await changed("README.md", README)] };
+    meanwhile(() => github.commit({ "README.md": "Theirs\n" }));
+    // The first time it is noticed at the last step, and the second time at the start.
+    for (let i = 0; i < 2; i++) {
+      const response = await act(links)(browser);
+      expect(response.status).toBe(409);
+      expect(await errorOf(response)).toBe("repository_changed");
+    }
+    expect(contents()).toEqual(filesWith([], { "README.md": "Theirs\n" }));
+  });
+
+  it("are not published twice when the first answer never arrived", async () => {
+    const browser = await signedIn();
+    await store(browser, GUIDE);
+    const links = { seen: head(), documents: [await changed("plans/guide.md", GUIDE)] };
+    const act = move("docs/guide.md", "plans/guide.md", "Guide\n", links);
+    github.intercept = async (call, ordinary) => {
+      const answer = await ordinary();
+      return call.startsWith("PATCH") ? { networkError: true } : answer;
+    };
+    expect((await act(browser)).status).toBe(503);
+    github.intercept = (_, ordinary) => ordinary();
+    expect(await (await act(browser)).json()).toEqual({ version: await versionOf(GUIDE) });
+    expect(github.history).toHaveLength(2);
+  });
+
+  const version = "a".repeat(40);
+  const good = { path: "README.md", version, executable: false };
+  it.each<[string, unknown]>([
+    ["nothing", undefined],
+    ["something else", []],
+    ["documents without a state", { seen: null, documents: [good] }],
+    ["a state that is not one", { seen: "main", documents: [] }],
+    ["a hidden document", { seen: version, documents: [{ ...good, path: ".github/x.md" }] }],
+    ["a path outside", { seen: version, documents: [{ ...good, path: "../x.md" }] }],
+    ["a file that is not a document", { seen: version, documents: [{ ...good, path: "run.sh" }] }],
+    ["a version that is not one", { seen: version, documents: [{ ...good, version: "main" }] }],
+    ["an unknown permission", { seen: version, documents: [{ ...good, executable: "120000" }] }],
+    ["the old path", { seen: version, documents: [{ ...good, path: "docs/guide.md" }] }],
+    ["an empty item", { seen: version, documents: [null] }],
+  ])("are refused when they are %s", async (_, links) => {
+    const browser = await signedIn();
+    const body = links === undefined ? "" : links;
+    for (const act of [move("docs/guide.md", "plans/guide.md", "Guide\n", body), rename("docs", "manual", body)]) {
+      expect(await errorOf(await act(browser))).toBe("path_not_allowed");
+    }
+    unchanged();
+  });
+
+  it.each([[{}], [{ texts: [] }], [{ texts: [1] }], [{ texts: Array(101).fill("") }]])(
+    "are not stored from %j",
+    async (body) => {
+      const response = await postJson(await signedIn(), address("documents/store", {}), body);
+      expect(await errorOf(response)).toBe("text_not_readable");
+    },
+  );
+
+  it("are not stored for another site, without sign-in, or in a repository not in the list", async () => {
+    expect((await store(new Browser(), "x")).status).toBe(401);
+    const browser = await signedIn();
+    const elsewhere = { method: "POST", headers: { Origin: "https://elsewhere.test" }, body: "{}" };
+    expect((await browser.request(address("documents/store", {}), elsewhere)).status).toBe(403);
+    const other = "/api/documents/store?repository=team/other";
+    expect(await errorOf(await postJson(browser, other, { texts: ["x"] }))).toBe("repository_not_found");
+  });
+
+  it("say why when the person can no longer change the repository", async () => {
+    const browser = await signedIn();
+    github.push = false;
+    const answer = await (await store(browser, "x")).json<ProblemAnswer>();
+    expect(answer).toMatchObject({ error: "publish_refused", refusal: { cause: "access" } });
   });
 });
 

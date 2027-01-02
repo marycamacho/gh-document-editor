@@ -11,7 +11,7 @@ This repository holds two things:
 ## Web service
 
 A Cloudflare Worker in `service/`, with its settings in `wrangler.jsonc`. It handles sign-in, the
-repository list, and listing, reading and publishing documents. It also serves the web app, which is built from
+repository list, and listing, reading, publishing and organizing documents. It also serves the web app, which is built from
 `web/` into `web/dist/`.
 
 | Piece | Where |
@@ -22,8 +22,10 @@ repository list, and listing, reading and publishing documents. It also serves t
 | Signed-in sessions and token renewal | `service/src/session.ts` |
 | Calls to GitHub's API, within the free plan's request limit | `service/src/github-api.ts` |
 | Repository list, rules check, and the shared check every repository route uses | `service/src/repositories.ts` |
-| Publishing a document, directly or through a pull request | `service/src/publish.ts` |
-| Listing documents and reading one | `service/src/documents.ts` |
+| Publishing a change, directly or through a pull request | `service/src/publish.ts` |
+| Renaming, moving and deleting documents and folders | `service/src/organize.ts` |
+| Who is editing which document | `service/src/editing.ts` |
+| Listing documents and reading them | `service/src/documents.ts` |
 | Types and path rules used by both the service and the web app | `shared/` |
 | Screens | `web/src/App.svelte` and `web/src/components/` |
 | Turning a document into a safe page | `web/src/lib/render.ts` |
@@ -33,6 +35,9 @@ repository list, and listing, reading and publishing documents. It also serves t
 | The message for an owner when a publish is refused | `web/src/lib/refusal.ts` |
 | Mermaid diagrams | `web/src/lib/diagrams.ts` |
 | Where links in a document go | `web/src/lib/links.ts` |
+| Combining two people's changes to a document | `web/src/lib/merge.ts` |
+| Finding links in a document's text | `web/src/lib/addresses.ts` |
+| Keeping links working when something moves | `web/src/lib/move-links.ts` and `web/src/lib/repository-text.ts` |
 | Page security headers | `web/public/_headers` |
 
 ```bash

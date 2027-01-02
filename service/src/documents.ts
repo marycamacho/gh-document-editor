@@ -1,7 +1,12 @@
 /** Listing a repository's documents and reading one (spec sections 3.4, 4.2, 4.5 and 5.4). */
-import type { ChangeAnswer, TreeAnswer } from "../../shared/api";
+import {
+  type ChangeAnswer,
+  MAX_TEXTS,
+  type ReadTextsRequest,
+  type TreeAnswer,
+} from "../../shared/api";
 import { folderOf, isDocumentPath, markedFolder, VERSION } from "../../shared/paths";
-import { problem } from "./http";
+import { problem, readJson } from "./http";
 import {
   apiProblemResponse,
   problemWithRepository,
@@ -106,6 +111,42 @@ async function readVersion(context: RepositoryContext): Promise<Response> {
   return asText(result.value);
 }
 
+/** Passed on as it is. It can be large, and the browser needs all of it. */
+const asJson = (content: ReadableStream | null) =>
+  new Response(content, { headers: { "Content-Type": "application/json; charset=utf-8" } });
+
+/** Every file, so the browser can tell which links point to one (spec section 4.9). */
+async function listFiles(context: RepositoryContext): Promise<Response> {
+  const { github, repository } = context;
+  const result = await github.passOn(
+    `${repositoryPath(repository)}/git/trees/${branchRef(repository)}?recursive=1`,
+  );
+  if (result.ok) return asJson(result.value);
+  if (result.reason !== "gone") return apiProblemResponse(result.reason, context);
+  return (await problemWithRepository(context)) ?? problem("github_unavailable");
+}
+
+/** The text of many documents at once, because one request for each would be too many. */
+async function readTexts(context: RepositoryContext): Promise<Response> {
+  const { github, repository, request } = context;
+  const asked = await readJson<ReadTextsRequest>(request);
+  const versions: unknown = asked?.versions;
+  if (!Array.isArray(versions) || !versions.length || versions.length > MAX_TEXTS) {
+    return problem("document_not_found");
+  }
+  // They become part of the query, so each has to be an identifier and nothing else.
+  const isVersion = (v: unknown): v is string => typeof v === "string" && VERSION.test(v);
+  if (!versions.every(isVersion)) return problem("document_not_found");
+  const texts = versions.map((v, i) => `t${i}: object(oid: "${v}") { ... on Blob { text } }`);
+  const result = await github.passOnGraphql(
+    `query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) { ${texts.join(" ")} }
+    }`,
+    { owner: repository.owner, name: repository.name },
+  );
+  return result.ok ? asJson(result.value) : apiProblemResponse(result.reason, context);
+}
+
 interface GitHubCommit {
   /** The name and time recorded with the change itself. */
   commit: { author: { name?: string } | null; committer: { date?: string } | null };
@@ -134,6 +175,21 @@ async function readLastChange(context: RepositoryContext): Promise<Response> {
 }
 
 export const documentRoutes: Route[] = [
+  {
+    method: "GET",
+    path: "/api/files",
+    access: "repository",
+    needs: "read",
+    handle: listFiles,
+  },
+  {
+    // Changes nothing. It is a POST because the list is too long for an address.
+    method: "POST",
+    path: "/api/documents/read",
+    access: "repository",
+    needs: "read",
+    handle: readTexts,
+  },
   {
     method: "GET",
     path: "/api/tree",

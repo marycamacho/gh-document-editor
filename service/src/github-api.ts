@@ -105,17 +105,30 @@ export class GitHubApi {
    * `mayBeFolder`: the address can also be a folder's, which then counts as gone.
    */
   async raw(path: string, mayBeFolder: boolean): Promise<ApiResult<ReadableStream | null>> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    const result = await this.send(path, {
-      headers: apiHeaders(this.accessToken, RAW_FORMAT),
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
+    const result = await this.start(path, { headers: apiHeaders(this.accessToken, RAW_FORMAT) });
     if (!result.ok) return result;
     // For a folder, GitHub ignores the raw format and answers with a list.
     const isFile = result.value.headers.get("Content-Type")?.startsWith("application/vnd.github.raw");
     return isFile || !mayBeFolder ? { ok: true, value: result.value.body } : { ok: false, reason: "gone" };
+  }
+
+  /** GitHub's JSON answer, as a stream that is passed on without being read here. */
+  async passOn(path: string): Promise<ApiResult<ReadableStream | null>> {
+    const result = await this.start(path, { headers: apiHeaders(this.accessToken) });
+    return result.ok ? { ok: true, value: result.value.body } : result;
+  }
+
+  /** The same for a GraphQL query. The answer can hold errors, which are not noticed here. */
+  async passOnGraphql(
+    query: string,
+    variables: Record<string, string>,
+  ): Promise<ApiResult<ReadableStream | null>> {
+    const result = await this.start("/graphql", {
+      method: "POST",
+      headers: apiHeaders(this.accessToken),
+      body: JSON.stringify({ query, variables }),
+    });
+    return result.ok ? { ok: true, value: result.value.body } : result;
   }
 
   /** A change. GitHub answers some of them with nothing, and then `value` is undefined. */
@@ -162,6 +175,15 @@ export class GitHubApi {
       log("github_unreachable", { status: result.value.status });
       return { ok: false, reason: "unavailable" };
     }
+  }
+
+  /** Sends a request whose answer is passed on. The time limit covers only its start. */
+  private async start(path: string, init: RequestInit): Promise<ApiResult<Response>> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    const result = await this.send(path, { ...init, signal: controller.signal });
+    clearTimeout(timer);
+    return result;
   }
 
   private async send(path: string, init: RequestInit): Promise<ApiResult<Response>> {

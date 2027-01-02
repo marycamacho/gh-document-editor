@@ -2,12 +2,18 @@
  * Publishing a change (spec sections 3.3, 4.3, 4.6 to 4.8 and 5.4). It adds one
  * commit to the default branch, never by force, or adds nothing at all.
  */
-import type { ProblemCode, PublishAnswer, Refusal } from "../../shared/api";
+import {
+  MAX_TEXTS,
+  type ProblemCode,
+  type PublishAnswer,
+  type Refusal,
+  type StoreTextsRequest,
+} from "../../shared/api";
 import { folderOf, isDocumentPath, nameOf, VERSION } from "../../shared/paths";
 import { randomId } from "./crypto";
 import type { ApiFailure, ApiResult } from "./github-api";
 import { endNotice } from "./editing";
-import { problem } from "./http";
+import { problem, readJson } from "./http";
 import { log } from "./log";
 import {
   apiProblemResponse,
@@ -39,7 +45,11 @@ export type FileChange = { path: string; mode: string; type: "blob" } & (
 );
 
 /** `done`: the repository is already like this, so there is nothing to publish. */
-export type Plan = "done" | ProblemCode | { files: FileChange[] } | { folder: string; entries: Entry[] };
+export type Plan =
+  | "done"
+  | ProblemCode
+  | { files: FileChange[] }
+  | { folder: string; entries: Entry[]; files: FileChange[] };
 
 export interface Change {
   message: string;
@@ -47,7 +57,8 @@ export interface Change {
   look: { folder: string; other?: string };
   /**
    * What to change in the repository as it is now. Asked again when someone else
-   * publishes in between. `entries` replaces everything that is in `folder`.
+   * publishes in between. `entries` replaces everything that is in `folder`, and
+   * `files` are changed after that.
    */
   plan: (snapshot: Snapshot) => Plan;
   /** In a repository with nothing in it: the first file, or why there cannot be one. */
@@ -166,13 +177,16 @@ async function makeTree(
     const made = await github.change<{ sha: string }>("POST", path, body);
     return made.ok ? { ok: true, value: made.value.sha } : made;
   };
-  if ("files" in plan) return create({ base_tree: snapshot.tree, tree: plan.files });
-  const folder = await create({
+  if (!("entries" in plan)) return create({ base_tree: snapshot.tree, tree: plan.files });
+  let all = await create({
     tree: plan.entries.map((e) => ({ path: e.name, mode: modeOf(e), type: e.type, sha: e.oid })),
   });
-  if (!folder.ok || !plan.folder) return folder;
-  const entry = { path: plan.folder, mode: "040000", type: "tree", sha: folder.value };
-  return create({ base_tree: snapshot.tree, tree: [entry] });
+  if (all.ok && plan.folder) {
+    const entry = { path: plan.folder, mode: "040000", type: "tree", sha: all.value };
+    all = await create({ base_tree: snapshot.tree, tree: [entry] });
+  }
+  if (!all.ok || !plan.files.length) return all;
+  return create({ base_tree: all.value, tree: plan.files });
 }
 
 /** Saves the change as a new commit that no branch has yet. */
@@ -350,7 +364,7 @@ function troubleWith(failure: ApiFailure, context: RepositoryContext) {
 const MAX_REASON = 300;
 
 /** What one attempt can cost at most, in requests to GitHub, with its cleaning up and checks. */
-const ATTEMPT_COST = 19;
+const ATTEMPT_COST = 20;
 
 function refused(refusal: Omit<Refusal, "reason">, reason = ""): Response {
   log("publish_refused");
@@ -358,6 +372,16 @@ function refused(refusal: Omit<Refusal, "reason">, reason = ""): Response {
     ...refusal,
     reason: reason.replace(/\s+/g, " ").trim().slice(0, MAX_REASON),
   });
+}
+
+/** `check`: whether the person can publish, asked after GitHub said no. */
+function refusedBy(
+  check: Exclude<Awaited<ReturnType<typeof checkPublishing>>, Response>,
+  { message }: ApiFailure,
+): Response {
+  const refusal =
+    "refusal" in check ? check.refusal : { cause: "rules" as const, ownerIs: check.ownerIs };
+  return refused(refusal, message);
 }
 
 /** Publishes `change`. Null means it worked. */
@@ -421,9 +445,7 @@ export async function publishChange(
       mergeMethods = check.allowed.mergeMethods;
       continue;
     }
-    const refusal =
-      "refusal" in check ? check.refusal : { cause: "rules" as const, ownerIs: check.ownerIs };
-    return refused(refusal, outcome.message);
+    return refusedBy(check, outcome);
   }
   // Others kept publishing at the same moment. Trying again will work.
   return problem("github_unavailable");
@@ -449,6 +471,27 @@ function planSave(
     if (file.oid !== base) return "document_changed";
   }
   return { files: [{ path, mode: current ? fileMode(current) : "100644", type: "blob", content: text }] };
+}
+
+/**
+ * Stores texts in the repository without changing any document. Nothing uses them
+ * until a move that names them is published, and git removes those never used.
+ */
+async function storeTexts(context: RepositoryContext): Promise<Response> {
+  const { github, repository, request } = context;
+  const sent = await readJson<StoreTextsRequest>(request);
+  const texts: unknown = sent?.texts;
+  if (!Array.isArray(texts) || !texts.length || texts.length > MAX_TEXTS) {
+    return problem("text_not_readable");
+  }
+  if (!texts.every((text) => typeof text === "string")) return problem("text_not_readable");
+  const made = await github.change("POST", `${repositoryPath(repository)}/git/trees`, {
+    tree: texts.map((content, i) => ({ path: `${i}`, mode: "100644", type: "blob", content })),
+  });
+  if (made.ok) return new Response(null, { status: 204 });
+  if (!isRefusal(made)) return troubleWith(made, context);
+  const check = await checkPublishing(context);
+  return check instanceof Response ? check : refusedBy(check, made);
 }
 
 async function saveDocument(context: RepositoryContext): Promise<Response> {
@@ -486,5 +529,13 @@ export const publishRoutes: Route[] = [
     // can say why (spec section 4.3).
     needs: "read",
     handle: saveDocument,
+  },
+  {
+    method: "POST",
+    path: "/api/documents/store",
+    access: "repository",
+    // GitHub checks write access itself, and a refusal can then say why.
+    needs: "read",
+    handle: storeTexts,
   },
 ];

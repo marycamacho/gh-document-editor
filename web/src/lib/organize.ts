@@ -1,5 +1,5 @@
 /** Renaming, moving and deleting documents and folders (spec sections 4.7 and 4.8). */
-import type { TreeAnswer } from "../../../shared/api";
+import type { ProblemCode, TreeAnswer } from "../../../shared/api";
 import { isPlainPath } from "../../../shared/paths";
 import { folderPaths, isDuplicatePath, joinPath } from "../../../src/lib/tree";
 import { NOT_IN_NAMES } from "./new-document";
@@ -18,6 +18,17 @@ export interface Organized {
   to: string | null;
   isFolder: boolean;
 }
+
+/**
+ * What GitHub says when the action is tried again after it worked, but its answer
+ * never arrived. The service finds that out itself for a document that moved.
+ */
+export const ALREADY_DONE: Partial<Record<Action, ProblemCode>> = {
+  "delete-document": "document_not_found",
+  "create-folder": "folder_name_taken",
+  "rename-folder": "folder_not_found",
+  "delete-folder": "folder_not_found",
+};
 
 export const isInside = (path: string, folder: string) => path.startsWith(`${folder}/`);
 
